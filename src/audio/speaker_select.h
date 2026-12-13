@@ -48,6 +48,14 @@
 #elif defined(DEVICE_ELECROW_CROWPANEL_10_1)
 #define HOMETILES_SPEAKER_BOARD "src/devices/elecrow_crowpanel_10_1/speaker_board.h"
 #define HOMETILES_SPEAKER_PDM_MIC 1
+// Waveshare ESP32-S3-Touch-LCD-1.85C: a codec-less I2S DAC (no chip on the
+// I2C bus of the tested board), no microphone wired up. The only S3
+// panel with a speaker; it gets no on-panel wake word.
+#elif defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+#define HOMETILES_SPEAKER_BOARD "src/devices/waveshare_s3_touch_lcd_1_85c/speaker_board.h"
+#define HOMETILES_CODEC_BUS_BY_BOARD 1
+#define HOMETILES_SPEAKER_AMP_BY_BOARD 1
+#define HOMETILES_SPEAKER_NO_WAKE_WORD 1
 #elif defined(DEVICE_M5STACKS_TAB5)
 #define HOMETILES_SPEAKER_BOARD "src/devices/m5stacks_tab5/speaker_board.h"
 #define HOMETILES_CODEC_BUS_BY_BOARD 1
@@ -56,5 +64,7 @@
 
 #if defined(HOMETILES_SPEAKER_BOARD)
 #define HOMETILES_SPEAKER 1
+#if !defined(HOMETILES_SPEAKER_NO_WAKE_WORD)
 #define HOMETILES_WAKE_WORD 1
+#endif
 #endif

@@ -151,6 +151,7 @@ constexpr uint32_t kNotifyShutdown = 1u << 2;
 constexpr uint32_t kNotifyAssist = 1u << 3;
 constexpr uint32_t kNotifyWake = 1u << 4;
 constexpr uint32_t kNotifyChime = 1u << 5;
+constexpr uint32_t kNotifyFeed = 1u << 6;
 constexpr uint32_t kShutdownWaitMs = 1500;
 
 constexpr uint32_t kHttpTimeoutMs = 5000;
@@ -249,6 +250,11 @@ std::atomic<float> g_chime_volume{0.6f};
 // below zero it follows the media volume and mute.
 float g_volume_override = -1.0f;
 std::atomic<bool> g_chime_active{false};
+// A live feed (playFeed): its source, and whether the worker plays it.
+std::atomic<FeedFn> g_feed_fill{nullptr};
+std::atomic<void*> g_feed_context{nullptr};
+std::atomic<uint32_t> g_feed_rate{0};
+std::atomic<bool> g_feed_active{false};
 // Bumped by stop, a newer play and shutdown; a clip ends when it changed.
 std::atomic<uint32_t> g_stop_generation{0};
 std::atomic<bool> g_shutdown{false};
@@ -1345,6 +1351,28 @@ void renderChime(uint16_t request, uint32_t generation) {
   g_chime_active.store(false);
 }
 
+void renderFeed(uint32_t generation) {
+  const FeedFn fill = g_feed_fill.load();
+  void* context = g_feed_context.load();
+  if (!fill || !g_codec_ready.load() || openOutput(g_feed_rate.load(), true) != ErrorCode::None) {
+    g_feed_active.store(false);
+    return;
+  }
+  int16_t block[256];
+  while (!stopRequested(generation) && g_feed_fill.load() == fill) {
+    applyVolumeIfChanged();
+    size_t frames = fill(context, block, sizeof(block) / sizeof(block[0]));
+    if (frames == 0) {
+      // Nothing yet: a short silence keeps the output running.
+      frames = 64;
+      memset(block, 0, frames * sizeof(block[0]));
+    }
+    if (!writeFrames(block, frames)) break;
+  }
+  closeOutput();
+  g_feed_active.store(false);
+}
+
 // ---------------------------------------------------------------------------
 // Worker: Assist microphone capture
 // ---------------------------------------------------------------------------
@@ -1882,6 +1910,14 @@ void workerMain(void*) {
         g_chime_active.store(false);
       }
     }
+    if (bits & kNotifyFeed) {
+      const uint32_t generation = g_stop_generation.load();
+      if (g_feed_fill.load()) {
+        g_feed_active.store(true);
+        renderFeed(generation);
+        g_wake_resume_ms = millis();
+      }
+    }
     if (bits & kNotifyAssist) {
       AssistRequest assist_request = {};
       uint32_t generation = 0;
@@ -2007,6 +2043,34 @@ void stopChime() {
 #if defined(HOMETILES_SPEAKER)
   g_chime_request.store(kNoChime);
   if (g_chime_active.load()) g_stop_generation.fetch_add(1);
+#endif
+}
+
+bool playFeed(FeedFn fill, void* context, uint32_t rate) {
+#if defined(HOMETILES_SPEAKER)
+  if (!fill || !g_worker || g_shutdown.load() || !g_codec_ready.load()) return false;
+  if (static_cast<assist::PublicState>(g_assist_state.load()) == assist::PublicState::Listening ||
+      g_assist_pending.load()) {
+    return false;
+  }
+  g_stop_generation.fetch_add(1);
+  g_feed_context.store(context);
+  g_feed_rate.store(rate);
+  g_feed_fill.store(fill);
+  notifyWorker(kNotifyFeed);
+  return true;
+#else
+  (void)fill;
+  (void)context;
+  (void)rate;
+  return false;
+#endif
+}
+
+void stopFeed() {
+#if defined(HOMETILES_SPEAKER)
+  g_feed_fill.store(nullptr);
+  if (g_feed_active.load()) g_stop_generation.fetch_add(1);
 #endif
 }
 

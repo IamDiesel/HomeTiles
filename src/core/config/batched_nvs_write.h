@@ -59,6 +59,12 @@ class Preferences {
     return noteResult(nvs_set_u32(handle_, key, value), sizeof(value));
   }
 
+  // Stored like Arduino Preferences::putFloat (a 4-byte blob), so
+  // ::Preferences::getFloat reads it back.
+  size_t putFloat(const char* key, float value) {
+    return noteResult(nvs_set_blob(handle_, key, &value, sizeof(value)), sizeof(value));
+  }
+
   size_t putBool(const char* key, bool value) {
     return putUChar(key, value ? 1U : 0U);
   }

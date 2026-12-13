@@ -146,7 +146,15 @@ esp_err_t setOutputVolumeRegister(uint8_t value) {
     if (value == 0) {
       g_soft_gain_q15 = 0;
     } else {
-      const float db = (static_cast<float>(value > 0xBF ? 0xBF : value) - 191.0f) * 0.5f;
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+      // This board's DAC and small amplifier are far quieter than the codec
+      // boards: the shared 50 dB scale left 50 % barely audible (user
+      // 2026-12-12). Half the range: 0.25 dB per step, 50 % = -12.5 dB.
+      constexpr float kDbPerStep = 0.25f;
+#else
+      constexpr float kDbPerStep = 0.5f;
+#endif
+      const float db = (static_cast<float>(value > 0xBF ? 0xBF : value) - 191.0f) * kDbPerStep;
       g_soft_gain_q15 = static_cast<int32_t>(lroundf(32768.0f * powf(10.0f, db / 20.0f)));
     }
     return ESP_OK;

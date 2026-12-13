@@ -35,7 +35,8 @@
      defined(DEVICE_GOLDEN_SECURITY_GS_T3E_V24) || \
      defined(DEVICE_PANLEE_ZX3D95CE01S) || \
      defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_4) || \
-     defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_4B))
+     defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_4B) || \
+     defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C))
 // Keep the base below v0.7.0 so System Update offers the published OTA target.
 #undef FW_VERSION
 #define FW_VERSION "v0.6.12b811"

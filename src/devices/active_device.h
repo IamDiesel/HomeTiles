@@ -44,6 +44,9 @@ namespace DeviceImpl = DeviceWaveshareS3TouchLCD4;
 #elif defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_4B)
 #include "src/devices/waveshare_s3_touch_lcd_4b/device_waveshare_s3_touch_lcd_4b.h"
 namespace DeviceImpl = DeviceWaveshareS3TouchLCD4B;
+#elif defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/device_waveshare_s3_touch_lcd_1_85c.h"
+namespace DeviceImpl = DeviceWaveshareS3TouchLCD185C;
 #elif defined(DEVICE_BTT_PANDA_TOUCH)
 #include "src/devices/btt_panda_touch/device_btt_panda_touch.h"
 namespace DeviceImpl = DeviceBTTPandaTouch;

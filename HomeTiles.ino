@@ -26,6 +26,7 @@
 #include "src/core/firmware/github_update.h"
 #include "src/core/display/lvgl_tick_service.h"
 #include "src/devices/guition_esp32_4848s040/s3_diagnostics.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/boot_button.h"
 #include "src/ui/ui_manager.h"
 #include "src/ui/shared/ui_theme.h"
 #include "src/ui/shared/theme_schedule.h"
@@ -1422,6 +1423,9 @@ void loop() {
   viewNavigationServiceHomeReturn(displayManager.getLastActivityTime());
   if (first_run) Serial.println("[Loop] powerManager.update()...");
   powerManager.update(displayManager.getLastActivityTime());
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+  boot_button::service();
+#endif
 
   if (first_run) Serial.println("[Loop] After powerManager.update()!");
 

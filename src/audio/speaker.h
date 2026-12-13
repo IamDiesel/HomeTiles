@@ -96,6 +96,15 @@ void stopChime();
 bool chimePlaying();
 bool outputBusy();
 
+// A live mono PCM feed from another task (a BabyCam app's sound, user
+// 2026-12-13): the worker opens the output at `rate` and asks `fill` for the
+// next samples until stopFeed(). fill returns the frames it wrote (at most
+// max_frames; it may wait a few ms), 0 for silence. It ends a clip or chime
+// that is playing; refused while an Assist session listens. Any task.
+using FeedFn = size_t (*)(void* context, int16_t* out, size_t max_frames);
+bool playFeed(FeedFn fill, void* context, uint32_t rate);
+void stopFeed();
+
 // "audio_output" flag in the Bridge capabilities: codec found and ready.
 bool bridgeCapability();
 

@@ -837,9 +837,22 @@ static bool readPackedGridFileV7(const String& filePath, PackedQuarterGridV7* pa
   if (!f) return false;
   // A file from before the storage entries holds only the classic cells: it
   // reads as it is and the rest of the list stays empty (grid_slots.h).
-  const size_t quarters = grid_slots::readableQuarters(
+  size_t quarters = grid_slots::readableQuarters(
       static_cast<size_t>(f.size()), sizeof(PackedQuarterGridV7), count,
       count == QUARTERS_PER_GRID ? LEGACY_QUARTERS_PER_GRID : count);
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+  // This profile's grid size is still being tuned on hardware (2x2, 3x3,
+  // 4x4), and the block count follows the grid. A file from a smaller grid
+  // reads as it is; the rest stays empty. Tiles keep their stored places.
+  {
+    const size_t bytes = static_cast<size_t>(f.size());
+    const size_t blocks = bytes / sizeof(PackedQuarterGridV7);
+    if (quarters == 0 && blocks > 0 && blocks < count &&
+        bytes == blocks * sizeof(PackedQuarterGridV7)) {
+      quarters = blocks;
+    }
+  }
+#endif
   if (quarters == 0) {
     f.close();
     return false;
