@@ -356,10 +356,7 @@ bool WebAdminServer::start() {
         this->server.send(500, "application/json", "{\"ok\":false,\"status\":0}");
         return;
       }
-      const int status = ha_api::renderTemplate(
-          "{% for s in states if s.attributes.latitude is number and s.attributes.longitude is number %}"
-          "{{ s.entity_id }}|{{ s.name | replace('|', ' ') | replace('\n', ' ') }}\n{% endfor %}",
-          list, kBytes);
+      const int status = ha_api::listPositioned(list, kBytes);
       String body = "{\"ok\":";
       body += status == 200 ? "true" : "false";
       body += ",\"status\":";

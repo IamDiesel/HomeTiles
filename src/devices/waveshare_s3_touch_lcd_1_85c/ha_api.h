@@ -24,7 +24,9 @@ bool setConfig(const char* url, const char* token);
 // GET `path` ("/api/states/x"): the HTTP status (below 0: no connection, 0:
 // no address stored) and the body, cut at out_size and zero terminated.
 int get(const char* path, char* out, size_t out_size);
-// POST /api/template: `template_text` rendered by Home Assistant.
-int renderTemplate(const char* template_text, char* out, size_t out_size);
+// GET /api/states, read as it arrives: one "entity_id|name" line for every
+// state with a numeric latitude and longitude; the HTTP status as get().
+// Works for users who are no administrators (the template API does not).
+int listPositioned(char* out, size_t out_size);
 
 }  // namespace ha_api

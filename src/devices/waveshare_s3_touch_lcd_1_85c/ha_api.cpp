@@ -80,7 +80,135 @@ class Sink : public Stream {
   size_t used_ = 0;
 };
 
-int request(const char* path, const char* body, char* out, size_t out_size) {
+// Reads the answer of GET /api/states as it arrives, however long it is, and
+// writes "entity_id|name" for every state with a numeric latitude and
+// longitude. The template API would do it in one line, but Home Assistant
+// refuses it to users who are no administrators.
+class PositionedScanner : public Stream {
+ public:
+  PositionedScanner(char* out, size_t size) : out_(out), size_(size) {}
+  size_t write(uint8_t value) override {
+    feed(static_cast<char>(value));
+    return 1;
+  }
+  size_t write(const uint8_t* data, size_t length) override {
+    for (size_t i = 0; i < length; ++i) feed(static_cast<char>(data[i]));
+    return length;
+  }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override {}
+  size_t used() const { return used_; }
+
+ private:
+  static constexpr size_t kText = 96;
+  static constexpr int kDeepest = 30;
+
+  bool inObject() const { return depth_ >= 1 && depth_ <= kDeepest && (objects_ >> depth_) & 1U; }
+  bool inAttributes() const { return depth_ == 3 && strcmp(key2_, "attributes") == 0; }
+
+  void feed(char c) {
+    if (in_string_) {
+      if (escaped_) {
+        escaped_ = false;
+        append(c == 'n' || c == 't' || c == 'r' ? ' ' : c);
+      } else if (c == '\\') {
+        escaped_ = true;
+      } else if (c == '"') {
+        in_string_ = false;
+        text_[text_used_] = '\0';
+        stringDone();
+      } else {
+        append(c);
+      }
+      return;
+    }
+    if (number_ && !((c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+' || c == 'e' || c == 'E')) numberDone();
+    switch (c) {
+      case '"':
+        in_string_ = true;
+        text_used_ = 0;
+        break;
+      case '{':
+      case '[':
+        ++depth_;
+        if (depth_ <= kDeepest) {
+          if (c == '{') objects_ |= 1U << depth_;
+          else objects_ &= ~(1U << depth_);
+        }
+        value_ = false;
+        break;
+      case '}':
+      case ']':
+        if (c == '}' && depth_ == 2) stateDone();
+        if (depth_ > 0) --depth_;
+        value_ = false;
+        break;
+      case ':':
+        value_ = true;
+        break;
+      case ',':
+        value_ = false;
+        break;
+      default:
+        if (value_ && inAttributes() && ((c >= '0' && c <= '9') || c == '-') &&
+            (strcmp(key3_, "latitude") == 0 || strcmp(key3_, "longitude") == 0)) {
+          number_ = true;
+        }
+        break;
+    }
+  }
+
+  void append(char c) {
+    if (text_used_ + 1 < kText) text_[text_used_++] = c;
+  }
+
+  void stringDone() {
+    if (!inObject()) return;
+    if (!value_) {
+      if (depth_ == 2) snprintf(key2_, sizeof(key2_), "%s", text_);
+      if (depth_ == 3) snprintf(key3_, sizeof(key3_), "%s", text_);
+      return;
+    }
+    if (depth_ == 2 && strcmp(key2_, "entity_id") == 0) snprintf(entity_, sizeof(entity_), "%s", text_);
+    if (inAttributes() && strcmp(key3_, "friendly_name") == 0) snprintf(name_, sizeof(name_), "%s", text_);
+  }
+
+  void numberDone() {
+    number_ = false;
+    if (key3_[1] == 'a') has_latitude_ = true;
+    else has_longitude_ = true;
+  }
+
+  void stateDone() {
+    if (entity_[0] && has_latitude_ && has_longitude_) {
+      for (char* at = name_; *at; ++at) {
+        if (*at == '|' || static_cast<uint8_t>(*at) < ' ') *at = ' ';
+      }
+      const size_t needed = strlen(entity_) + strlen(name_) + 2;
+      if (used_ + needed + 1 <= size_) {
+        used_ += static_cast<size_t>(snprintf(out_ + used_, size_ - used_, "%s|%s\n", entity_, name_[0] ? name_ : entity_));
+      }
+    }
+    entity_[0] = name_[0] = key2_[0] = key3_[0] = '\0';
+    has_latitude_ = has_longitude_ = false;
+  }
+
+  char* out_;
+  size_t size_;
+  size_t used_ = 0;
+  int depth_ = 0;
+  uint32_t objects_ = 0;  // bit n: the container at depth n is an object
+  bool in_string_ = false, escaped_ = false, value_ = false, number_ = false;
+  bool has_latitude_ = false, has_longitude_ = false;
+  char text_[kText] = "";
+  size_t text_used_ = 0;
+  char key2_[24] = "", key3_[24] = "";
+  char entity_[kText] = "", name_[kText] = "";
+};
+
+int request(const char* path, const char* body, char* out, size_t out_size, bool positioned = false) {
   if (out && out_size) out[0] = '\0';
   char url[kUrlChars];
   static char token[kTokenChars];  // one request at a time (g_request)
@@ -121,7 +249,11 @@ int request(const char* path, const char* body, char* out, size_t out_size) {
       }
       if (body) http.addHeader("Content-Type", "application/json");
       code = body ? http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(body)), strlen(body)) : http.GET();
-      if (code > 0 && out && out_size) {
+      if (code == 200 && positioned && out && out_size) {
+        PositionedScanner scanner(out, out_size);
+        http.writeToStream(&scanner);
+        out[scanner.used()] = '\0';
+      } else if (code > 0 && out && out_size) {
         Sink sink(out, out_size);
         http.writeToStream(&sink);
         out[sink.used()] = '\0';
@@ -176,16 +308,7 @@ bool setConfig(const char* url, const char* token) {
 
 int get(const char* path, char* out, size_t out_size) { return request(path, nullptr, out, out_size); }
 
-int renderTemplate(const char* template_text, char* out, size_t out_size) {
-  String body = "{\"template\":\"";
-  for (const char* c = template_text; *c; ++c) {
-    if (*c == '"' || *c == '\\') body += '\\';
-    if (*c == '\n') body += "\\n";
-    else body += *c;
-  }
-  body += "\"}";
-  return request("/api/template", body.c_str(), out, out_size);
-}
+int listPositioned(char* out, size_t out_size) { return request("/api/states", nullptr, out, out_size, true); }
 
 }  // namespace ha_api
 

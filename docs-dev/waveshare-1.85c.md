@@ -164,7 +164,8 @@ goes through the Bridge or needs a change in Home Assistant.
   `radius`) every 10 s while a map is shown. Address and long-lived token are
   stored in NVS (`hamap`); `GET /api/hamap/config` tells only whether a token
   is stored. `GET /api/hamap/entities` lists the entities with a position
-  (one template request) for the Web Admin.
+  for the Web Admin: `GET /api/states` scanned as it arrives (the template
+  API is refused to users who are no administrators).
 - Tiles: `map_service.*` loads 256 px PNG tiles from `tile.openstreetmap.org`
   over HTTPS, keeps them in LittleFS (`/_map`, 700 KB at most, emptied when
   full) and up to ten decoded in PSRAM. `png565.*` decodes with the ROM's
