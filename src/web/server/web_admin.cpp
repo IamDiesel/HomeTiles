@@ -17,6 +17,7 @@
 #include "src/types/camera/camera_entries.h"
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_talk.h"
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/voice_filter.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/map_probe.h"
 #endif
 
 WebAdminServer webAdminServer;
@@ -323,6 +324,17 @@ bool WebAdminServer::start() {
     }));
     // BabyCam push-to-talk: state; ?ip= stores the camera's address
     // (empty clears it).
+    // Map feasibility probe: ?z=&x=&y= starts a fetch; without, the state.
+    server.on("/api/debug/map-probe", HTTP_GET, guarded([this]() {
+      if (this->server.hasArg("z")) {
+        map_probe::start(static_cast<uint8_t>(this->server.arg("z").toInt()),
+                         static_cast<uint32_t>(this->server.arg("x").toInt()),
+                         static_cast<uint32_t>(this->server.arg("y").toInt()));
+      }
+      char state[360];
+      map_probe::describe(state, sizeof(state));
+      this->server.send(200, "application/json", state);
+    }));
     server.on("/api/babycam/resolutions", HTTP_GET, guarded([this]() {
       char list[200];
       const bool ok = babycam_talk::resolutions(this->server.arg("ip").c_str(), this->server.arg("refresh") == "1",
