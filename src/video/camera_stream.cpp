@@ -191,9 +191,9 @@ constexpr bool kPanelVideo = true;
 #else
 constexpr bool kPanelVideo = false;
 #endif
-// A chosen larger resolution shows on the 360 panel rows: only pictures of
-// twice that and more are halved.
-constexpr uint16_t kPanelMinHeight = 300;
+// Measured 2026-12-13 with 300: 640x480 3 instead of 5 frames a second,
+// 1280x720 1.2 instead of 3.
+constexpr uint16_t kPanelMinHeight = 180;
 uint16_t g_crop_x = 0;
 uint16_t g_crop_y = 0;
 uint16_t g_direct_out_w = 0;
