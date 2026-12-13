@@ -403,7 +403,14 @@ inline lv_obj_t* createCloseButton(lv_obj_t* card, lv_event_cb_t handler,
   lv_obj_set_style_pad_all(close_btn, 0, 0);
   lv_obj_align(close_btn, LV_ALIGN_TOP_RIGHT, kCloseButtonOffsetX - kInset,
                kCloseButtonOffsetY + kInset);
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+  // The round 1.85-inch glass shows the frame at 3/5 and cuts into the
+  // card's corner (user 2026-12-13: "der Schliessen-Button ist zu klein"):
+  // a wider touch area around the unchanged X.
+  lv_obj_set_ext_click_area(close_btn, kCloseButtonClickArea + kInset + 28);
+#else
   lv_obj_set_ext_click_area(close_btn, kCloseButtonClickArea + kInset);
+#endif
   lv_obj_add_flag(close_btn, LV_OBJ_FLAG_PRESS_LOCK);
   lv_obj_clear_flag(close_btn, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_event_cb(close_btn, handler, LV_EVENT_CLICKED, user_data);
