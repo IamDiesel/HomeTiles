@@ -846,6 +846,10 @@ static const Strings kStringsDe = {
     "Auflösung umstellen",
     "Ton",
     "Sprech-Lautstärke",
+    "Nicht umstellen",
+    "Kleinste",
+    "Von Kamera abfragen",
+    "Kamera nicht erreichbar",
 };
 
 static const Strings kStringsEn = {
@@ -1687,6 +1691,10 @@ static const Strings kStringsEn = {
     "Switch resolution",
     "Sound",
     "Talk volume",
+    "Don't change",
+    "Smallest",
+    "Ask the camera",
+    "Camera not reachable",
 };
 
 static const Strings kStringsFr = {
@@ -2528,6 +2536,10 @@ static const Strings kStringsFr = {
     "Changer la résolution",
     "Son",
     "Volume de la voix",
+    "Ne pas changer",
+    "La plus petite",
+    "Demander à la caméra",
+    "Caméra injoignable",
 };
 
 static const LocaleProfile kLocaleDe = {
@@ -3787,6 +3799,10 @@ static const Strings kStringsPl = {
     "Przełącz rozdzielczość",
     "Dźwięk",
     "Głośność mowy",
+    "Nie zmieniaj",
+    "Najmniejsza",
+    "Zapytaj kamerę",
+    "Kamera niedostępna",
 };
 
 static const Strings kStringsCs = {
@@ -4598,6 +4614,10 @@ static const Strings kStringsCs = {
     "Přepnout rozlišení",
     "Zvuk",
     "Hlasitost mluvení",
+    "Neměnit",
+    "Nejmenší",
+    "Zeptat se kamery",
+    "Kamera není dostupná",
 };
 
 static const Strings kStringsEs = {
@@ -5409,6 +5429,10 @@ static const Strings kStringsEs = {
     "Cambiar resolución",
     "Sonido",
     "Volumen de voz",
+    "No cambiar",
+    "La más pequeña",
+    "Preguntar a la cámara",
+    "Cámara no accesible",
 };
 
 static const Strings kStringsSk = {
@@ -6220,6 +6244,10 @@ static const Strings kStringsSk = {
     "Prepnúť rozlíšenie",
     "Zvuk",
     "Hlasitosť hovoru",
+    "Nemeniť",
+    "Najmenšie",
+    "Opýtať sa kamery",
+    "Kamera nie je dostupná",
 };
 
 static const Strings kStringsRu = {
@@ -7060,6 +7088,10 @@ static const Strings kStringsRu = {
     "Менять разрешение",
     "Звук",
     "Громкость речи",
+    "Не менять",
+    "Наименьшее",
+    "Запросить у камеры",
+    "Камера недоступна",
 };
 
 static const LocaleProfile kLocalePl = {
@@ -8451,6 +8483,10 @@ static const Strings kStringsIt = {
     "Cambia risoluzione",
     "Audio",
     "Volume voce",
+    "Non cambiare",
+    "La più piccola",
+    "Chiedi alla videocamera",
+    "Videocamera non raggiungibile",
 };
 
 static const LocaleProfile kLocaleIt = {

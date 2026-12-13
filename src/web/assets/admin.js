@@ -24307,16 +24307,75 @@ function maybeFillTitleFromMedia(tab) {
     const [address, ...options] = String(value || '').split(',');
     const parts = address.split('.');
     if (parts.length !== 4 || parts.some(part => !/^[0-9]{1,3}$/.test(part) || Number(part) > 255)) return null;
-    if (options.some(option => option !== 'lowres' && option !== 'mute' && !/^gain(1|2|4|8|16)$/.test(option))) return null;
+    if (options.some(option => option !== 'lowres' && option !== 'mute' && !/^gain(1|2|4|8|16)$/.test(option) &&
+        !/^res[0-9]{3,4}$/.test(option))) return null;
+    // The rows wanted while shown (kBabycamRowsMin..Max), 0 without; never with ",lowres".
+    const wanted = options.filter(option => option.startsWith('res')).map(option => Number(option.slice(3)));
+    const rows = wanted.length ? wanted[wanted.length - 1] : 0;
+    if (rows && (rows < 100 || rows > 4320 || options.includes('lowres'))) return null;
     // The microphone's gain when talking, 4 unless given (kBabycamGain).
     const gains = options.filter(option => option.startsWith('gain')).map(option => Number(option.slice(4)));
     return { ip: parts.map(Number).join('.'), lowRes: options.includes('lowres'), mute: options.includes('mute'),
-      gain: gains.length ? gains[gains.length - 1] : 4 };
+      gain: gains.length ? gains[gains.length - 1] : 4, rows };
   }
 
-  function cameraBabycamValue(ip, lowRes, mute, gain) {
-    return String(ip || '').trim() + (lowRes ? ',lowres' : '') + (mute ? ',mute' : '') +
+  function cameraBabycamValue(ip, lowRes, mute, gain, rows) {
+    return String(ip || '').trim() + (Number(rows) >= 100 ? ',res' + Number(rows) : lowRes ? ',lowres' : '') + (mute ? ',mute' : '') +
       ([1, 2, 8, 16].includes(Number(gain)) ? ',gain' + Number(gain) : '');
+  }
+
+  // The resolutions the panel last got from the camera at an address
+  // (/api/babycam/resolutions), [[width, rows], ...]; undefined until asked.
+  const cameraBabycamSizes = {};
+  const CAMERA_BABYCAM_ROWS = [240, 360, 480, 600, 720];
+
+  // The choices of "while shown": none, the smallest, then the camera's own
+  // resolutions when known, else a base list of rows. The panel takes the
+  // camera's largest of at most the rows chosen (babycam_talk.cpp lowResBegin).
+  function cameraBabycamResOptions(ip, row) {
+    const chosen = row.rows ? row.rows : row.lowRes ? 1 : 0;
+    const sizes = cameraBabycamSizes[ip];
+    const choices = [[0, cameraText('babycamResKeep')], [1, cameraText('babycamResSmallest')]];
+    if (sizes && sizes.length) {
+      const seen = new Set();
+      sizes.slice().sort((a, b) => a[0] * a[1] - b[0] * b[1]).forEach(([width, rows]) => {
+        if (rows < 100 || seen.has(rows)) return;
+        seen.add(rows);
+        choices.push([rows, width + ' x ' + rows]);
+      });
+    } else {
+      CAMERA_BABYCAM_ROWS.forEach(rows => choices.push([rows, '\u2264 ' + rows + ' p']));
+    }
+    if (!choices.some(choice => choice[0] === chosen)) choices.push([chosen, '\u2264 ' + chosen + ' p']);
+    return choices.map(([value, label]) => '<option value="' + value + '"' + (value === chosen ? ' selected' : '') + '>' +
+      escapeHtml(label) + '</option>').join('');
+  }
+
+  // Loads the stored list of the entry's camera, or with `refresh` has the
+  // panel ask the camera (the app must be running), and fills the choice.
+  function cameraBabycamLoadSizes(tab, refresh) {
+    const camera = cameraBabycam(document.getElementById(tab + '_camera_entry_ip')?.value || '');
+    const fail = document.getElementById(tab + '_camera_entry_res_fail');
+    if (fail) fail.hidden = true;
+    if (!camera || (!refresh && cameraBabycamSizes[camera.ip] !== undefined)) return;
+    const ip = camera.ip;
+    fetch('/api/babycam/resolutions?ip=' + encodeURIComponent(ip) + (refresh ? '&refresh=1' : ''))
+      .then(response => response.json())
+      .then(answer => {
+        const sizes = String(answer.resolutions || '').split(',').map(size => size.split('x').map(Number))
+          .filter(size => size.length === 2 && size[0] > 0 && size[1] > 0);
+        if (answer.ok && sizes.length) cameraBabycamSizes[ip] = sizes;
+        else if (!refresh) cameraBabycamSizes[ip] = cameraBabycamSizes[ip] || null;
+        const select = document.getElementById(tab + '_camera_entry_res');
+        const now = cameraBabycam(document.getElementById(tab + '_camera_entry_ip')?.value || '');
+        if (!select || !now || now.ip !== ip) return;
+        const value = Number(select.value) || 0;
+        select.innerHTML = cameraBabycamResOptions(ip, { rows: value >= 100 ? value : 0, lowRes: value === 1 });
+        if (fail) fail.hidden = !refresh || (answer.ok && sizes.length > 0);
+      })
+      .catch(() => {
+        if (fail) fail.hidden = !refresh;
+      });
   }
 
   // camera_entries::entity_of: the entity id of an entry, '' when it names nothing.
@@ -24324,8 +24383,8 @@ function maybeFillTitleFromMedia(tab) {
     const text = String(value || '');
     if (kind === 'b') {
       const camera = cameraBabycam(text);
-      return camera ? 'babycam.' + camera.ip.replaceAll('.', '_') + (camera.lowRes ? '_l' : '') + (camera.mute ? '_m' : '') +
-        (camera.gain !== 4 ? '_g' + camera.gain : '') : '';
+      return camera ? 'babycam.' + camera.ip.replaceAll('.', '_') + (camera.rows ? '_r' + camera.rows : camera.lowRes ? '_l' : '') +
+        (camera.mute ? '_m' : '') + (camera.gain !== 4 ? '_g' + camera.gain : '') : '';
     }
     if (kind === 'h') return /^(camera|image)\.[a-z0-9_]+$/.test(text) ? text : '';
     if (kind === 'w') return cameraHttpsAddress(text) ? 'camera.ht_cam_' + cameraHex(cameraFnv1a(text)) : '';
@@ -24362,6 +24421,7 @@ function maybeFillTitleFromMedia(tab) {
         row.lowRes = camera.lowRes;
         row.mute = camera.mute;
         row.gain = camera.gain;
+        row.rows = camera.rows;
       }
       rows.push(row);
     }
@@ -24489,13 +24549,18 @@ function maybeFillTitleFromMedia(tab) {
       // The camera's address, and what applies while its picture is shown.
       const camera = cameraBabycam(row.value);
       const check = (key, attribute, on) => '<label class="camera-entry-check"><input type="checkbox" id="' + id + '_' + key + '" ' +
-        attribute + (on ? ' checked' : '') + '><span>' + escapeHtml(cameraText(key === 'low_res' ? 'babycamLowRes' : 'babycamSound')) +
+        attribute + (on ? ' checked' : '') + '><span>' + escapeHtml(cameraText('babycamSound')) +
         '</span></label>';
       field = '<div>' + fieldLabel(cameraText('babycamAddress'), id + '_ip') + '<input type="text" inputmode="decimal" id="' + id +
         '_ip" data-camera-ip placeholder="192.168.0.10" spellcheck="false" autocomplete="off" value="' +
         escapeHtml(camera ? camera.ip : String(row.value || '').split(',')[0]) + '"></div>' +
-        '<div class="camera-entry-checks">' + check('low_res', 'data-camera-option', !!row.lowRes) +
-        check('sound', 'data-camera-option', !row.mute) + '</div>' +
+        '<div><label for="' + id + '_res">' + escapeHtml(cameraText('babycamLowRes')) + '</label>' +
+        '<div class="camera-entry-res"><select id="' + id + '_res" data-camera-option>' +
+        cameraBabycamResOptions(camera ? camera.ip : '', row) + '</select>' +
+        '<button type="button" class="btn" id="' + id + '_res_query" data-camera-res-query>' +
+        escapeHtml(cameraText('babycamResQuery')) + '</button></div>' +
+        '<div class="camera-entry-fail" id="' + id + '_res_fail" hidden>' + escapeHtml(cameraText('babycamResFailed')) + '</div></div>' +
+        '<div class="camera-entry-checks">' + check('sound', 'data-camera-option', !row.mute) + '</div>' +
         '<div><label for="' + id + '_gain">' + escapeHtml(cameraText('babycamTalkVolume')) + '</label><select id="' + id +
         '_gain" data-camera-option>' + [1, 2, 4, 8, 16].map(gain => '<option value="' + gain + '"' +
           (Number(row.gain || 4) === gain ? ' selected' : '') + '>' + gain + ' x</option>').join('') + '</select></div>';
@@ -24583,6 +24648,7 @@ function maybeFillTitleFromMedia(tab) {
     const open = rows[editor.open];
     if (open) cameraTeachPicker(open);
     list.innerHTML = rows.map((row, index) => cameraEntryHtml(tab, editor, row, index)).join('');
+    if (editor.source === 'b') cameraBabycamLoadSizes(tab, false);
     if (typeof setupEntityPickers === 'function') setupEntityPickers(list);
     cameraRenderShows(tab);
     cameraWatchSources(tab);
@@ -24769,6 +24835,10 @@ function maybeFillTitleFromMedia(tab) {
     const editor = cameraEditor(tab);
     const rows = editor.rows[editor.source];
     const row = rows[editor.open];
+    if (target.closest('[data-camera-res-query]')) {
+      cameraBabycamLoadSizes(tab, true);
+      return;
+    }
     if (target.closest('[data-camera-add]')) {
       if (rows.length >= CAMERA_MAX_ENTRIES) return;
       const kind = editor.source === 'r' ? 'r' : editor.source;
@@ -24859,11 +24929,14 @@ function maybeFillTitleFromMedia(tab) {
       }
       cameraWatchSources(tab);
     } else if (target.matches('[data-camera-ip]') || target.matches('[data-camera-option]')) {
-      row.lowRes = !!document.getElementById(tab + '_camera_entry_low_res')?.checked;
+      const res = Number(document.getElementById(tab + '_camera_entry_res')?.value) || 0;
+      row.lowRes = res === 1;
+      row.rows = res >= 100 ? res : 0;
       row.mute = !document.getElementById(tab + '_camera_entry_sound')?.checked;
       const ip = document.getElementById(tab + '_camera_entry_ip')?.value || '';
       row.gain = Number(document.getElementById(tab + '_camera_entry_gain')?.value) || 4;
-      row.value = cameraBabycamValue(ip, row.lowRes, row.mute, row.gain);
+      row.value = cameraBabycamValue(ip, row.lowRes, row.mute, row.gain, row.rows);
+      if (target.matches('[data-camera-ip]')) cameraBabycamLoadSizes(tab, false);
       const camera = cameraBabycam(row.value);
       row.name = cameraText('babycam');
       row.line = camera ? camera.ip : '';

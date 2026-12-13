@@ -322,6 +322,18 @@ bool WebAdminServer::start() {
     }));
     // BabyCam push-to-talk: state; ?ip= stores the camera's address
     // (empty clears it).
+    server.on("/api/babycam/resolutions", HTTP_GET, guarded([this]() {
+      char list[200];
+      const bool ok = babycam_talk::resolutions(this->server.arg("ip").c_str(), this->server.arg("refresh") == "1",
+                                                list, sizeof(list));
+      // Digits, 'x' and ',' only (parseResolution).
+      String body = "{\"ok\":";
+      body += ok ? "true" : "false";
+      body += ",\"resolutions\":\"";
+      body += list;
+      body += "\"}";
+      this->server.send(200, "application/json", body);
+    }));
     server.on("/api/debug/babycam", HTTP_GET, guarded([this]() {
       bool stored = true;
       if (this->server.hasArg("ip")) stored = babycam_talk::setCameraIp(this->server.arg("ip").c_str());
@@ -335,6 +347,7 @@ bool WebAdminServer::start() {
       if (this->server.hasArg("sound")) babycam_audio::setEnabled(this->server.arg("sound") == "1");
       if (this->server.hasArg("lowres")) babycam_talk::setLowResEnabled(this->server.arg("lowres") == "1");
       // ?view=1 opens the camera popup with the direct stream, ?view=0 closes it.
+      if (this->server.hasArg("as")) babycam_talk::setViewEntity(this->server.arg("as").c_str());
       if (this->server.arg("view") == "full") babycam_talk::requestFullView();
       else if (this->server.hasArg("view")) babycam_talk::requestView(this->server.arg("view") != "0");
       char state[420];

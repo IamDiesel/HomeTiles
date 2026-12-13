@@ -1052,6 +1052,10 @@ struct Strings {
   const char* camera_babycam_low_res;
   const char* camera_babycam_sound;
   const char* camera_babycam_talk_volume;
+  const char* camera_babycam_res_keep;
+  const char* camera_babycam_res_smallest;
+  const char* camera_babycam_res_query;
+  const char* camera_babycam_res_failed;
 };
 
 // Locale-specific display rules and short runtime strings shared by

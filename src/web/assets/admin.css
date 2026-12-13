@@ -4210,6 +4210,7 @@ select.setup-from:hover { background-color:#333333; }
 .camera-entry-fail { color:var(--danger); font-size:12px; line-height:16px; margin-top:6px; }
 .camera-entry-coords + .camera-entry-fail { margin-top:-4px; }
 .camera-entry-fail[hidden] { display:none; }
+.camera-entry-res{display:flex;gap:8px;align-items:center}.camera-entry-res select{flex:1;min-width:0}
 .camera-entry-checks { display:flex; flex-wrap:wrap; gap:6px 18px; }
 .camera-entry-check { display:flex; align-items:center; gap:8px; margin:0; cursor:pointer; }
 .camera-entry-check input { width:auto; margin:0; }

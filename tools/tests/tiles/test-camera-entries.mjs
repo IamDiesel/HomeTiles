@@ -39,6 +39,10 @@ const CASES = [
   ['b', '192.168.2'],
   ['b', '192.168.2.124,loud'],
   ['b', '192.168.2.124,gain8'],
+  ['b', '192.168.2.124,res480'],
+  ['b', '192.168.2.124,res720,mute,gain2'],
+  ['b', '192.168.2.124,lowres,res480'],
+  ['b', '192.168.2.124,res50'],
   ['b', '192.168.2.124,lowres,mute,gain16'],
   ['b', '192.168.2.124,gain4'],
   ['b', '192.168.2.124,gain3'],
@@ -231,7 +235,7 @@ assert.match(readRepoFile('src/types/camera/picture.h'), /constexpr uint8_t kLas
 assert.match(readRepoFile('src/types/camera/picture.cpp'), /tile->key\[0\] = '\\0';\s*tile->due = true;/,
   'The old picture stays until the new one arrives');
 
-// The field's texts in every language (in the Strings schema before the eight
+// The field's texts in every language (in the Strings schema before the twelve
 // of the BabyCam source, which are its last).
 const i18n = readRepoFile('src/core/i18n/i18n.cpp');
 const languages = [...i18n.matchAll(/\{&kStrings(\w+), &kLocale\w+\}/g)].map(match => match[1]);
@@ -240,11 +244,11 @@ for (const lang of languages) {
   const start = i18n.indexOf(`static const Strings kStrings${lang} = {`);
   const table = i18n.slice(start, i18n.indexOf('\n};', start));
   const texts = [...table.matchAll(/^\s*"((?:[^"\\]|\\.)*)",\s*$/gm)].map(match => match[1]);
-  const buttons = texts.slice(-10, -8);
+  const buttons = texts.slice(-14, -12);
   assert.ok(buttons.length === 2 && buttons.every(text => text.length > 0) && buttons[0] !== buttons[1], `${lang}: button texts`);
-  const babycam = texts.slice(-8);
-  assert.ok(babycam.every(text => text.length > 0) && babycam[0] === 'BabyCam' && new Set(babycam).size === 8, `${lang}: BabyCam texts`);
+  const babycam = texts.slice(-12);
+  assert.ok(babycam.every(text => text.length > 0) && babycam[0] === 'BabyCam' && new Set(babycam).size === 12, `${lang}: BabyCam texts`);
 }
-assert.match(readRepoFile('src/core/i18n/i18n.h'), /const char\* camera_action;\s*const char\* camera_action_none;\s*(?:\/\/[^\n]*\s*)*const char\* camera_source_babycam;[\s\S]*const char\* camera_babycam_talk_volume;\s*\};/);
+assert.match(readRepoFile('src/core/i18n/i18n.h'), /const char\* camera_action;\s*const char\* camera_action_none;\s*(?:\/\/[^\n]*\s*)*const char\* camera_source_babycam;[\s\S]*const char\* camera_babycam_res_failed;\s*\};/);
 
 console.log('Camera entries: PASS');

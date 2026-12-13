@@ -236,6 +236,9 @@ volatile int g_view_request = 0;
 }
 void requestView(bool open) { g_view_request = open ? 1 : 2; }
 void requestFullView() { g_view_request = 3; }
+char g_view_entity[48] = "babycam.direct";
+void setViewEntity(const char* entity) { snprintf(g_view_entity, sizeof(g_view_entity), "%s", entity && entity[0] ? entity : "babycam.direct"); }
+const char* viewEntity() { return g_view_entity; }
 int takeViewRequest() {
   const int request = g_view_request;
   g_view_request = 0;
@@ -247,6 +250,8 @@ namespace {
 constexpr uint32_t kRestoreDelayMs = 4000;
 bool g_low_res_loaded = false;
 bool g_low_res = false;
+// The rows wanted while shown (an entry's ",res<n>"); 0: the smallest.
+uint16_t g_rows = 0;
 // The resolution the camera had before lowResBegin() changed it (0: nothing
 // to give back), and a counter that cancels a waiting restore.
 uint16_t g_restore_w = 0;
@@ -347,7 +352,7 @@ void lowResBegin() {
   if (!http.begin(url)) return;
   http.addHeader("uuid", uuid());
   http.addHeader("versionApp", "2.48");
-  uint16_t now_w = 0, now_h = 0, small_w = 0, small_h = 0;
+  uint16_t now_w = 0, now_h = 0, small_w = 0, small_h = 0, fit_w = 0, fit_h = 0;
   if (http.GET() == 200) {
     DynamicJsonDocument doc(8192);
     if (!deserializeJson(doc, http.getString())) {
@@ -355,14 +360,26 @@ void lowResBegin() {
       for (JsonVariantConst entry : doc["resolutions"].as<JsonArrayConst>()) {
         uint16_t w = 0, h = 0;
         if (!parseResolution(entry | "", &w, &h)) continue;
-        if (!small_w || static_cast<uint32_t>(w) * h < static_cast<uint32_t>(small_w) * small_h) {
+        const uint32_t area = static_cast<uint32_t>(w) * h;
+        if (!small_w || area < static_cast<uint32_t>(small_w) * small_h) {
           small_w = w;
           small_h = h;
+        }
+        // The one with the most rows of at most those wanted (the Web Admin
+        // offers the camera's own by their rows), the wider of two alike.
+        if (g_rows && h <= g_rows && (h > fit_h || (h == fit_h && w > fit_w))) {
+          fit_w = w;
+          fit_h = h;
         }
       }
     }
   }
   http.end();
+  // None that small: the smallest.
+  if (fit_w) {
+    small_w = fit_w;
+    small_h = fit_h;
+  }
   if (!now_w || !small_w || (now_w == small_w && now_h == small_h)) return;
   if (!setResolution(small_w, small_h)) return;
   if (!g_restore_w) {
@@ -372,6 +389,55 @@ void lowResBegin() {
     // write asserts (cache_utils.c:127, 2026-12-13).
     g_owed_dirty = true;
   }
+}
+
+// The camera's resolutions as last asked, "<ip>|<w>x<h>,<w>x<h>,..." in NVS
+// "sizes": the Web Admin's choice shows them while the app is not running.
+bool resolutions(const char* ip, bool refresh, char* out, size_t out_size) {
+  if (!out || !out_size) return false;
+  out[0] = '\0';
+  if (!ip || !ip[0] || strlen(ip) > 15) return false;
+  ::Preferences prefs;
+  if (refresh) {
+    if (strcmp(cameraIp(), ip) != 0 && !setCameraIp(ip)) return false;
+    if (signIn() != 200) return false;
+    HTTPClient http;
+    http.setReuse(false);
+    http.setTimeout(kHttpTimeoutMs);
+    http.setConnectTimeout(kHttpTimeoutMs);
+    char url[96];
+    snprintf(url, sizeof(url), "http://%s:%u/api/v1/status?fast=true", g_ip, static_cast<unsigned>(kHttpPort));
+    if (!http.begin(url)) return false;
+    http.addHeader("uuid", uuid());
+    http.addHeader("versionApp", "2.48");
+    String list;
+    if (http.GET() == 200) {
+      DynamicJsonDocument doc(8192);
+      if (!deserializeJson(doc, http.getString())) {
+        for (JsonVariantConst entry : doc["resolutions"].as<JsonArrayConst>()) {
+          uint16_t w = 0, h = 0;
+          if (!parseResolution(entry | "", &w, &h) || list.length() > 180) continue;
+          if (list.length()) list += ',';
+          list += String(w) + 'x' + String(h);
+        }
+      }
+    }
+    http.end();
+    if (!list.length()) return false;
+    if (prefs.begin("babycam", false)) {
+      prefs.putString("sizes", String(ip) + '|' + list);
+      prefs.end();
+    }
+    snprintf(out, out_size, "%s", list.c_str());
+    return true;
+  }
+  if (!prefs.begin("babycam", true)) return false;
+  const String stored = prefs.getString("sizes", "");
+  prefs.end();
+  const int bar = stored.indexOf('|');
+  if (bar <= 0 || stored.substring(0, bar) != ip) return false;
+  snprintf(out, out_size, "%s", stored.c_str() + bar + 1);
+  return out[0] != '\0';
 }
 
 void serviceLoop() {
@@ -394,7 +460,10 @@ void useEntity(const char* entity) {
   char ip[16];
   bool low_res = false, mute = false;
   uint8_t gain = camera_entries::kBabycamGain;
-  if (!camera_entries::parse_babycam_entity(entity, ip, low_res, mute, gain)) return;
+  uint16_t rows = 0;
+  if (!camera_entries::parse_babycam_entity(entity, ip, low_res, mute, gain, rows)) return;
+  g_rows = rows;
+  low_res = low_res || rows;
   g_gain = gain;
   if (strcmp(cameraIp(), ip) != 0) setCameraIp(ip);
   g_low_res = low_res;

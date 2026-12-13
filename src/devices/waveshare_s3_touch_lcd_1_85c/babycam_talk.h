@@ -47,9 +47,16 @@ void serviceLoop();
 // camera popup for the direct stream once after requestView().
 // requestView(false) closes it again. takeViewRequest(): 0 nothing, 1 open,
 // 2 close.
+// The resolutions of the camera at `ip`, "<w>x<h>,<w>x<h>,...": asked from the
+// camera and stored with `refresh` (the app must be running), else as last
+// stored for this address. Loop task (it reads and writes NVS).
+bool resolutions(const char* ip, bool refresh, char* out, size_t out_size);
 void requestView(bool open = true);
 // The same straight in the full screen (takeViewRequest() 3).
 void requestFullView();
+// The entity the requested view opens ("babycam.direct": the camera as last used).
+void setViewEntity(const char* entity);
+const char* viewEntity();
 int takeViewRequest();
 
 // Talking starts and stops in a worker task; both return at once.

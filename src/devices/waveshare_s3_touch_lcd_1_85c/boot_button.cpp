@@ -60,7 +60,7 @@ void service() {
   if ((view_request == 1 || view_request == 3) && babycam_talk::cameraIp()[0]) {
     CameraPopupInit init;
     init.full_screen = view_request == 3;
-    init.entity_id = "babycam.direct";
+    init.entity_id = babycam_talk::viewEntity();
     init.title = "BabyCam";
     init.icon_name = "baby-face-outline";
     show_camera_popup(init);
