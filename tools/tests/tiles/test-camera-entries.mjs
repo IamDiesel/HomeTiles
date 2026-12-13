@@ -238,7 +238,7 @@ assert.match(readRepoFile('src/types/camera/picture.cpp'), /tile->key\[0\] = '\\
   'The old picture stays until the new one arrives');
 
 // The field's texts in every language (in the Strings schema before the thirteen
-// of the BabyCam source and the twelve of the map source).
+// of the BabyCam source and the fourteen of the map source).
 const i18n = readRepoFile('src/core/i18n/i18n.cpp');
 const languages = [...i18n.matchAll(/\{&kStrings(\w+), &kLocale\w+\}/g)].map(match => match[1]);
 assert.ok(languages.length >= 9);
@@ -246,14 +246,14 @@ for (const lang of languages) {
   const start = i18n.indexOf(`static const Strings kStrings${lang} = {`);
   const table = i18n.slice(start, i18n.indexOf('\n};', start));
   const texts = [...table.matchAll(/^\s*"((?:[^"\\]|\\.)*)",\s*$/gm)].map(match => match[1]);
-  const buttons = texts.slice(-27, -25);
+  const buttons = texts.slice(-29, -27);
   assert.ok(buttons.length === 2 && buttons.every(text => text.length > 0) && buttons[0] !== buttons[1], `${lang}: button texts`);
-  const babycam = texts.slice(-25, -12);
+  const babycam = texts.slice(-27, -14);
   assert.ok(babycam.every(text => text.length > 0) && babycam[0] === 'BabyCam' && new Set(babycam).size === 13, `${lang}: BabyCam texts`);
-  // The twelve of the map source, which are its last.
-  const map = texts.slice(-12);
-  assert.ok(map.every(text => text.length > 0) && new Set(map).size === 12, `${lang}: map texts`);
+  // The fourteen of the map source, which are its last.
+  const map = texts.slice(-14);
+  assert.ok(map.every(text => text.length > 0) && new Set(map).size === 14, `${lang}: map texts`);
 }
-assert.match(readRepoFile('src/core/i18n/i18n.h'), /const char\* camera_action;\s*const char\* camera_action_none;\s*(?:\/\/[^\n]*\s*)*const char\* camera_source_babycam;[\s\S]*const char\* camera_babycam_filter;[\s\S]*const char\* camera_map_ha_save;\s*\};/);
+assert.match(readRepoFile('src/core/i18n/i18n.h'), /const char\* camera_action;\s*const char\* camera_action_none;\s*(?:\/\/[^\n]*\s*)*const char\* camera_source_babycam;[\s\S]*const char\* camera_babycam_filter;[\s\S]*const char\* camera_map_ha_save;\s*const char\* camera_map_denied;\s*const char\* camera_map_pick;\s*\};/);
 
 console.log('Camera entries: PASS');

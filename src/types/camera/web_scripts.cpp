@@ -89,6 +89,8 @@ void append_camera_scripts(String& html) {
   add_text("mapHaToken", tr.camera_map_ha_token);
   add_text("mapHaTokenSet", tr.camera_map_ha_token_set);
   add_text("mapHaSave", tr.camera_map_ha_save);
+  add_text("mapDenied", tr.camera_map_denied);
+  add_text("mapPick", tr.camera_map_pick);
   add_text("remove", tr.camera_remove);
   add_text("title", tr.admin_title);
   add_text("auto", tr.tile_title_auto);

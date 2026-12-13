@@ -14,7 +14,7 @@ const server = readRepoFile('src/web/server/web_admin.cpp');
 
 for (const key of ['camera_source_map', 'camera_list_maps', 'camera_add_map', 'camera_new_map', 'camera_map_zoom', 'camera_map_entities',
                    'camera_map_query', 'camera_map_failed', 'camera_map_ha_address', 'camera_map_ha_token', 'camera_map_ha_token_set',
-                   'camera_map_ha_save']) {
+                   'camera_map_ha_save', 'camera_map_denied', 'camera_map_pick']) {
   assert.ok(scripts.includes(`tr.${key}`), key);
 }
 assert.match(entries, /constexpr char kMap = 'm';/);
@@ -56,7 +56,7 @@ const CAMERA_TEXT = Object.freeze({entity:'Picture or camera',listPlaces:'Places
   latitudeRange:'Latitude: from -90 to 90.',longitudeRange:'Longitude: from -180 to 180.',noPictureFound:'No picture',showsLast:'Last chosen',
   siteBlocked:'This site blocks',map:'Map',listMaps:'Maps',addMap:'Add map',newMap:'New map',mapZoom:'Zoom',
   mapEntities:'Entities with a position',mapQuery:'Ask Home Assistant',mapFailed:'Home Assistant not reachable',mapHaAddress:'Address',
-  mapHaToken:'Access token',mapHaTokenSet:'Token stored',mapHaSave:'Save access',remove:'Remove',title:'Title',auto:'Auto',icon:'Icon'});
+  mapHaToken:'Access token',mapHaTokenSet:'Token stored',mapHaSave:'Save access',mapDenied:'Token refused',mapPick:'Tick one',remove:'Remove',title:'Title',auto:'Auto',icon:'Icon'});
 const entityRemoteInfo = new Map();
 const sensorMetaCache = {names:{'camera.door':'Door'},icons:{}};
 let previews = 0, drafts = 0, saves = 0;
@@ -136,6 +136,8 @@ try {
   click('[data-camera-map-query]');
   await settle();
   check(!$('t_camera_entry_map_fail').hidden, 'no access: told');
+  check($('t_camera_entry_map_fail').textContent === 'Token refused', 'a refused token is named: ' + $('t_camera_entry_map_fail').textContent);
+  check($('t_camera_entry_map_pick').hidden, 'nothing to tick yet');
 
   // The access goes to the panel; the token field is empty afterwards.
   $('t_camera_entry_ha_url').value = 'http://ha.test:8123';
@@ -151,10 +153,12 @@ try {
   check(boxes().length === 5, 'entities with a valid id: ' + boxes().length);
   check($('t_camera_entry_map_list').innerHTML.includes('Lola &lt;GPS&gt;'), 'names are escaped');
 
+  check(!$('t_camera_entry_map_pick').hidden, 'a map without an entity says so');
   // Ticking entities writes the entry; a fifth cannot be ticked.
   tick('zone.home');
   tick('device_tracker.lola');
   check($('t_camera_entity').value === 'map.z16,zone.home,device_tracker.lola', 'the entity: ' + $('t_camera_entity').value);
+  check($('t_camera_entry_map_pick').hidden, 'the hint goes');
   check(saved().camera_entries.startsWith('m\\tz16,zone.home,device_tracker.lola\\t'), 'the record: ' + saved().camera_entries);
   check(rows()[0].textContent.includes('Home, Lola <GPS>'), 'the row names them');
   const before = saves;

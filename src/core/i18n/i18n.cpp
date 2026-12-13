@@ -863,6 +863,8 @@ static const Strings kStringsDe = {
     "Zugangstoken",
     "Token gespeichert",
     "Zugang speichern",
+    "Home Assistant lehnt den Token ab",
+    "Mindestens eine Entität ankreuzen",
 };
 
 static const Strings kStringsEn = {
@@ -1721,6 +1723,8 @@ static const Strings kStringsEn = {
     "Access token",
     "Token stored",
     "Save access",
+    "Home Assistant refuses the token",
+    "Tick at least one entity",
 };
 
 static const Strings kStringsFr = {
@@ -2579,6 +2583,8 @@ static const Strings kStringsFr = {
     "Jeton d'accès",
     "Jeton enregistré",
     "Enregistrer l'accès",
+    "Home Assistant refuse le jeton",
+    "Cochez au moins une entité",
 };
 
 static const LocaleProfile kLocaleDe = {
@@ -3855,6 +3861,8 @@ static const Strings kStringsPl = {
     "Token dostępu",
     "Token zapisany",
     "Zapisz dostęp",
+    "Home Assistant odrzuca token",
+    "Zaznacz co najmniej jedną encję",
 };
 
 static const Strings kStringsCs = {
@@ -4683,6 +4691,8 @@ static const Strings kStringsCs = {
     "Přístupový token",
     "Token uložen",
     "Uložit přístup",
+    "Home Assistant token odmítá",
+    "Zaškrtněte alespoň jednu entitu",
 };
 
 static const Strings kStringsEs = {
@@ -5511,6 +5521,8 @@ static const Strings kStringsEs = {
     "Token de acceso",
     "Token guardado",
     "Guardar acceso",
+    "Home Assistant rechaza el token",
+    "Marca al menos una entidad",
 };
 
 static const Strings kStringsSk = {
@@ -6339,6 +6351,8 @@ static const Strings kStringsSk = {
     "Prístupový token",
     "Token uložený",
     "Uložiť prístup",
+    "Home Assistant token odmieta",
+    "Označte aspoň jednu entitu",
 };
 
 static const Strings kStringsRu = {
@@ -7196,6 +7210,8 @@ static const Strings kStringsRu = {
     "Токен доступа",
     "Токен сохранён",
     "Сохранить доступ",
+    "Home Assistant отклоняет токен",
+    "Отметьте хотя бы один объект",
 };
 
 static const LocaleProfile kLocalePl = {
@@ -8604,6 +8620,8 @@ static const Strings kStringsIt = {
     "Token di accesso",
     "Token salvato",
     "Salva accesso",
+    "Home Assistant rifiuta il token",
+    "Seleziona almeno un'entità",
 };
 
 static const LocaleProfile kLocaleIt = {

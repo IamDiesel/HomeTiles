@@ -24469,11 +24469,25 @@ function maybeFillTitleFromMedia(tab) {
           cameraMapDescribe(row);
           cameraShowRowHead(tab, editor.open);
         }
-        if (current || fail) (current || fail).hidden = ok;
+        const told = current || fail;
+        if (told) {
+          // Home Assistant answered, but not to this token.
+          told.textContent = cameraText(answer && (answer.status === 401 || answer.status === 403) ? 'mapDenied' : 'mapFailed');
+          told.hidden = ok;
+        }
+        cameraMapShowPick(tab);
       })
       .catch(() => {
         if (fail) fail.hidden = false;
       });
+  }
+
+  // A map without an entity is not saved and shows nothing: said under the list.
+  function cameraMapShowPick(tab) {
+    const editor = cameraEditor(tab);
+    const row = editor.source === 'm' ? editor.rows.m[editor.open] : null;
+    const pick = document.getElementById(tab + '_camera_entry_map_pick');
+    if (pick && row) pick.hidden = (row.entities || []).length > 0 || !cameraMapKnown;
   }
 
   // A map row's name and the line under it.
@@ -24665,7 +24679,9 @@ function maybeFillTitleFromMedia(tab) {
         '<div class="camera-entry-map-list" id="' + id + '_map_list">' + cameraMapListHtml(id, row) + '</div>' +
         '<div class="camera-entry-res"><button type="button" class="btn" id="' + id + '_map_query" data-camera-map-query>' +
         escapeHtml(cameraText('mapQuery')) + '</button></div>' +
-        '<div class="camera-entry-fail" id="' + id + '_map_fail" hidden>' + escapeHtml(cameraText('mapFailed')) + '</div></div>' +
+        '<div class="camera-entry-fail" id="' + id + '_map_fail" hidden>' + escapeHtml(cameraText('mapFailed')) + '</div>' +
+        '<div class="camera-entry-fail" id="' + id + '_map_pick"' + ((row.entities || []).length || !cameraMapKnown ? ' hidden' : '') + '>' +
+        escapeHtml(cameraText('mapPick')) + '</div></div>' +
         '<div><label for="' + id + '_map_zoom">' + escapeHtml(cameraText('mapZoom')) + '</label><select id="' + id +
         '_map_zoom" data-camera-map-option>' + [12, 13, 14, 15, 16, 17, 18, 19].map(zoom => '<option value="' + zoom + '"' +
           (Number(row.zoom || 16) === zoom ? ' selected' : '') + '>' + zoom + '</option>').join('') + '</select></div>' +
@@ -25079,6 +25095,7 @@ function maybeFillTitleFromMedia(tab) {
       row.zoom = Number(document.getElementById(tab + '_camera_entry_map_zoom')?.value) || 16;
       row.value = cameraMapValue(row.zoom, row.entities);
       cameraMapDescribe(row);
+      cameraMapShowPick(tab);
       // A fifth entity cannot be ticked.
       for (const box of list?.querySelectorAll('[data-camera-map-entity]') || []) {
         box.disabled = !box.checked && row.entities.length >= CAMERA_MAP_ENTITIES;

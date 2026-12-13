@@ -1071,6 +1071,8 @@ struct Strings {
   const char* camera_map_ha_token;
   const char* camera_map_ha_token_set;
   const char* camera_map_ha_save;
+  const char* camera_map_denied;
+  const char* camera_map_pick;
 };
 
 // Locale-specific display rules and short runtime strings shared by
