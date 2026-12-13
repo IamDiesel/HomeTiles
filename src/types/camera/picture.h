@@ -43,7 +43,9 @@ inline bool is_camera(const String& entity) { return entity.startsWith("camera."
 
 // A camera the panel reaches itself (camera_entries.h kBabycam): its tile
 // picture is fetched by the panel at the camera's interval.
-inline bool is_direct(const String& entity) { return entity.startsWith("babycam."); }
+// A map of entities' positions the panel draws itself (kMap).
+inline bool is_map(const String& entity) { return entity.startsWith("map."); }
+inline bool is_direct(const String& entity) { return entity.startsWith("babycam.") || is_map(entity); }
 
 inline bool wanted(const Tile& tile) {
   return tile.type == TILE_CAMERA && tile.sensor_display_mode == kShowPicture &&

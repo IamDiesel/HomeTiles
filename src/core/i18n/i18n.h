@@ -1057,6 +1057,20 @@ struct Strings {
   const char* camera_babycam_res_query;
   const char* camera_babycam_res_failed;
   const char* camera_babycam_filter;
+  // Camera tile source "Karte" (user 2026-12-13): a map of Home Assistant
+  // entities with a position, and the access to Home Assistant it needs.
+  const char* camera_source_map;
+  const char* camera_list_maps;
+  const char* camera_add_map;
+  const char* camera_new_map;
+  const char* camera_map_zoom;
+  const char* camera_map_entities;
+  const char* camera_map_query;
+  const char* camera_map_failed;
+  const char* camera_map_ha_address;
+  const char* camera_map_ha_token;
+  const char* camera_map_ha_token_set;
+  const char* camera_map_ha_save;
 };
 
 // Locale-specific display rules and short runtime strings shared by

@@ -851,6 +851,18 @@ static const Strings kStringsDe = {
     "Von Kamera abfragen",
     "Kamera nicht erreichbar",
     "Sprachfilter",
+    "Karte",
+    "Karten",
+    "Karte hinzufügen",
+    "Neue Karte",
+    "Zoom",
+    "Entitäten mit Position",
+    "Von Home Assistant abfragen",
+    "Home Assistant nicht erreichbar",
+    "Adresse von Home Assistant",
+    "Zugangstoken",
+    "Token gespeichert",
+    "Zugang speichern",
 };
 
 static const Strings kStringsEn = {
@@ -1697,6 +1709,18 @@ static const Strings kStringsEn = {
     "Ask the camera",
     "Camera not reachable",
     "Voice filter",
+    "Map",
+    "Maps",
+    "Add map",
+    "New map",
+    "Zoom",
+    "Entities with a position",
+    "Ask Home Assistant",
+    "Home Assistant not reachable",
+    "Home Assistant address",
+    "Access token",
+    "Token stored",
+    "Save access",
 };
 
 static const Strings kStringsFr = {
@@ -2543,6 +2567,18 @@ static const Strings kStringsFr = {
     "Demander à la caméra",
     "Caméra injoignable",
     "Filtre vocal",
+    "Carte",
+    "Cartes",
+    "Ajouter une carte",
+    "Nouvelle carte",
+    "Zoom",
+    "Entités avec position",
+    "Demander à Home Assistant",
+    "Home Assistant injoignable",
+    "Adresse de Home Assistant",
+    "Jeton d'accès",
+    "Jeton enregistré",
+    "Enregistrer l'accès",
 };
 
 static const LocaleProfile kLocaleDe = {
@@ -3807,6 +3843,18 @@ static const Strings kStringsPl = {
     "Zapytaj kamerę",
     "Kamera niedostępna",
     "Filtr głosu",
+    "Mapa",
+    "Mapy",
+    "Dodaj mapę",
+    "Nowa mapa",
+    "Powiększenie",
+    "Encje z pozycją",
+    "Pobierz z Home Assistant",
+    "Home Assistant niedostępny",
+    "Adres Home Assistant",
+    "Token dostępu",
+    "Token zapisany",
+    "Zapisz dostęp",
 };
 
 static const Strings kStringsCs = {
@@ -4623,6 +4671,18 @@ static const Strings kStringsCs = {
     "Zeptat se kamery",
     "Kamera není dostupná",
     "Hlasový filtr",
+    "Mapa",
+    "Mapy",
+    "Přidat mapu",
+    "Nová mapa",
+    "Přiblížení",
+    "Entity s polohou",
+    "Načíst z Home Assistant",
+    "Home Assistant není dostupný",
+    "Adresa Home Assistant",
+    "Přístupový token",
+    "Token uložen",
+    "Uložit přístup",
 };
 
 static const Strings kStringsEs = {
@@ -5439,6 +5499,18 @@ static const Strings kStringsEs = {
     "Preguntar a la cámara",
     "Cámara no accesible",
     "Filtro de voz",
+    "Mapa",
+    "Mapas",
+    "Añadir mapa",
+    "Nuevo mapa",
+    "Zoom",
+    "Entidades con posición",
+    "Consultar Home Assistant",
+    "Home Assistant no disponible",
+    "Dirección de Home Assistant",
+    "Token de acceso",
+    "Token guardado",
+    "Guardar acceso",
 };
 
 static const Strings kStringsSk = {
@@ -6255,6 +6327,18 @@ static const Strings kStringsSk = {
     "Opýtať sa kamery",
     "Kamera nie je dostupná",
     "Hlasový filter",
+    "Mapa",
+    "Mapy",
+    "Pridať mapu",
+    "Nová mapa",
+    "Priblíženie",
+    "Entity s polohou",
+    "Načítať z Home Assistant",
+    "Home Assistant nie je dostupný",
+    "Adresa Home Assistant",
+    "Prístupový token",
+    "Token uložený",
+    "Uložiť prístup",
 };
 
 static const Strings kStringsRu = {
@@ -7100,6 +7184,18 @@ static const Strings kStringsRu = {
     "Запросить у камеры",
     "Камера недоступна",
     "Фильтр голоса",
+    "Карта",
+    "Карты",
+    "Добавить карту",
+    "Новая карта",
+    "Масштаб",
+    "Объекты с координатами",
+    "Запросить у Home Assistant",
+    "Home Assistant недоступен",
+    "Адрес Home Assistant",
+    "Токен доступа",
+    "Токен сохранён",
+    "Сохранить доступ",
 };
 
 static const LocaleProfile kLocalePl = {
@@ -8496,6 +8592,18 @@ static const Strings kStringsIt = {
     "Chiedi alla videocamera",
     "Videocamera non raggiungibile",
     "Filtro vocale",
+    "Mappa",
+    "Mappe",
+    "Aggiungi mappa",
+    "Nuova mappa",
+    "Zoom",
+    "Entità con posizione",
+    "Chiedi a Home Assistant",
+    "Home Assistant non raggiungibile",
+    "Indirizzo di Home Assistant",
+    "Token di accesso",
+    "Token salvato",
+    "Salva accesso",
 };
 
 static const LocaleProfile kLocaleIt = {

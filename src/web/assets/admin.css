@@ -4212,6 +4212,9 @@ select.setup-from:hover { background-color:#333333; }
 .camera-entry-fail[hidden] { display:none; }
 .camera-entry-res{display:flex;gap:8px;align-items:center}.camera-entry-res select{flex:1;min-width:0}
 .camera-entry-checks { display:flex; flex-wrap:wrap; gap:6px 18px; }
+.camera-entry-map-list { display:flex; flex-direction:column; gap:6px; max-height:220px; overflow-y:auto; margin-bottom:8px; }
+.camera-entry-map-list:empty { display:none; }
+.camera-entry-res input { flex:1; min-width:0; }
 .camera-entry-check { display:flex; align-items:center; gap:8px; margin:0; cursor:pointer; }
 .camera-entry-check input { width:auto; margin:0; }
 .camera-entry-add {

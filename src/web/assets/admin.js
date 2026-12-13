@@ -24093,13 +24093,13 @@ function maybeFillTitleFromMedia(tab) {
         icon: document.getElementById(tab + '_tile_icon')?.value || '', name, line: configured }];
     }
     const source = rows.length ? cameraSourceOfKind(rows[0].kind)
-      : ['r', 'w', 'b'].includes(data.camera_source) ? data.camera_source : 'h';
+      : ['r', 'w', 'b', 'm'].includes(data.camera_source) ? data.camera_source : 'h';
     editor.source = source;
-    editor.rows = { h: [], r: [], w: [], b: [] };
+    editor.rows = { h: [], r: [], w: [], b: [], m: [] };
     editor.rows[source] = rows;
     editor.open = -1;
     const shownAt = cameraValidRows(rows).findIndex(row => cameraEntryEntity(row.kind, row.value) === configured);
-    editor.shows = { h: 0, r: 0, w: 0, b: 0 };
+    editor.shows = { h: 0, r: 0, w: 0, b: 0, m: 0 };
     editor.shows[source] = options.shows === 'last' ? 'last' : Math.max(0, shownAt);
     const set = (field, value) => {
       const input = document.getElementById(tab + '_' + field);
@@ -24262,13 +24262,13 @@ function maybeFillTitleFromMedia(tab) {
 
   function cameraEditor(tab) {
     if (!cameraEditors.has(tab)) {
-      cameraEditors.set(tab, { source: 'h', rows: { h: [], r: [], w: [], b: [] }, shows: { h: 0, r: 0, w: 0, b: 0 }, open: -1 });
+      cameraEditors.set(tab, { source: 'h', rows: { h: [], r: [], w: [], b: [], m: [] }, shows: { h: 0, r: 0, w: 0, b: 0, m: 0 }, open: -1 });
     }
     return cameraEditors.get(tab);
   }
 
   function cameraSourceOfKind(kind) {
-    return CAMERA_PLACE_KINDS.includes(kind) ? 'r' : kind === 'w' ? 'w' : kind === 'b' ? 'b' : 'h';
+    return CAMERA_PLACE_KINDS.includes(kind) ? 'r' : kind === 'w' ? 'w' : kind === 'b' ? 'b' : kind === 'm' ? 'm' : 'h';
   }
 
   function cameraFnv1a(text) {
@@ -24378,9 +24378,114 @@ function maybeFillTitleFromMedia(tab) {
       });
   }
 
+  // camera_entries::parse_map: a map's closest zoom and its entities,
+  // "z<zoom>,<entity>[,<entity>...]"; null when it names none.
+  const CAMERA_MAP_ENTITIES = 4;
+  function cameraMap(value) {
+    const [zoomText, ...entities] = String(value || '').split(',');
+    if (String(value || '').length > 300 || !/^z[0-9]{1,2}$/.test(zoomText)) return null;
+    const zoom = Number(zoomText.slice(1));
+    if (zoom < 3 || zoom > 19 || !entities.length || entities.length > CAMERA_MAP_ENTITIES) return null;
+    if (entities.some(entity => entity.length > 71 || !/^[a-z_]+\.[a-z0-9_]+$/.test(entity))) return null;
+    if (new Set(entities).size !== entities.length) return null;
+    return { zoom, entities };
+  }
+
+  function cameraMapValue(zoom, entities) {
+    const list = (entities || []).slice(0, CAMERA_MAP_ENTITIES);
+    return list.length ? 'z' + (Number(zoom) || 16) + ',' + list.join(',') : '';
+  }
+
+  // Home Assistant's entities with a position, [[entity id, name], ...], once
+  // asked for (/api/hamap/entities); their names by entity id.
+  let cameraMapKnown = null;
+  const cameraMapNames = new Map();
+
+  function cameraMapName(entity) {
+    return cameraMapNames.get(entity) || entity;
+  }
+
+  function cameraMapListHtml(id, row) {
+    const chosen = row.entities || [];
+    const known = (cameraMapKnown || []).map(entry => entry[0]);
+    const all = chosen.concat(known.filter(entity => !chosen.includes(entity)));
+    const full = chosen.length >= CAMERA_MAP_ENTITIES;
+    return all.map((entity, index) => '<label class="camera-entry-check"><input type="checkbox" id="' + id + '_map_entity_' + index +
+      '" data-camera-map-entity="' + escapeHtml(entity) + '"' + (chosen.includes(entity) ? ' checked' : full ? ' disabled' : '') +
+      '><span>' + escapeHtml(cameraMapName(entity)) + '</span></label>').join('');
+  }
+
+  // The stored access to Home Assistant into the open map entry's fields.
+  function cameraMapLoadAccess(tab) {
+    fetch('/api/hamap/config')
+      .then(res => (res.ok ? res.json() : null))
+      .then(access => {
+        const url = document.getElementById(tab + '_camera_entry_ha_url');
+        const token = document.getElementById(tab + '_camera_entry_ha_token');
+        if (!access || !url || !token) return;
+        if (document.activeElement !== url) url.value = access.url || '';
+        token.placeholder = access.token ? cameraText('mapHaTokenSet') : '';
+      })
+      .catch(() => {});
+  }
+
+  function cameraMapSaveAccess(tab) {
+    const url = document.getElementById(tab + '_camera_entry_ha_url');
+    const token = document.getElementById(tab + '_camera_entry_ha_token');
+    const fail = document.getElementById(tab + '_camera_entry_ha_fail');
+    if (!url || !token) return;
+    const body = 'url=' + encodeURIComponent(url.value.trim()) + (token.value.trim() ? '&token=' + encodeURIComponent(token.value.trim()) : '');
+    fetch('/api/hamap/config', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body })
+      .then(res => {
+        // The token is on the panel now and nowhere on this page.
+        token.value = '';
+        if (fail) fail.hidden = res.ok;
+        if (res.ok) {
+          cameraMapLoadAccess(tab);
+          cameraMapQuery(tab);
+        }
+      })
+      .catch(() => {
+        if (fail) fail.hidden = false;
+      });
+  }
+
+  function cameraMapQuery(tab) {
+    const fail = document.getElementById(tab + '_camera_entry_map_fail');
+    fetch('/api/hamap/entities')
+      .then(res => (res.ok ? res.json() : null))
+      .then(answer => {
+        const ok = !!answer?.ok && Array.isArray(answer.entities);
+        if (ok) {
+          cameraMapKnown = answer.entities.filter(entry => /^[a-z_]+\.[a-z0-9_]+$/.test(String(entry[0] || '')));
+          for (const [entity, name] of cameraMapKnown) cameraMapNames.set(entity, String(name || entity));
+        }
+        const current = document.getElementById(tab + '_camera_entry_map_fail');
+        const editor = cameraEditor(tab);
+        const row = editor.source === 'm' ? editor.rows.m[editor.open] : null;
+        const list = document.getElementById(tab + '_camera_entry_map_list');
+        if (ok && row && list) {
+          list.innerHTML = cameraMapListHtml(tab + '_camera_entry', row);
+          cameraMapDescribe(row);
+          cameraShowRowHead(tab, editor.open);
+        }
+        if (current || fail) (current || fail).hidden = ok;
+      })
+      .catch(() => {
+        if (fail) fail.hidden = false;
+      });
+  }
+
+  // A map row's name and the line under it.
+  function cameraMapDescribe(row) {
+    row.name = cameraText('map');
+    row.line = (row.entities || []).map(cameraMapName).join(', ');
+  }
+
   // camera_entries::entity_of: the entity id of an entry, '' when it names nothing.
   function cameraEntryEntity(kind, value) {
     const text = String(value || '');
+    if (kind === 'm') return cameraMap(text) ? 'map.' + text : '';
     if (kind === 'b') {
       const camera = cameraBabycam(text);
       return camera ? 'babycam.' + camera.ip.replaceAll('.', '_') + (camera.rows ? '_r' + camera.rows : camera.lowRes ? '_l' : '') +
@@ -24415,6 +24520,11 @@ function maybeFillTitleFromMedia(tab) {
         const place = cameraCoordinates(value);
         row.lat = String(place.lat);
         row.lon = String(place.lon);
+      }
+      if (kind === 'm') {
+        const map = cameraMap(value);
+        row.zoom = map.zoom;
+        row.entities = map.entities;
       }
       if (kind === 'b') {
         const camera = cameraBabycam(value);
@@ -24501,6 +24611,7 @@ function maybeFillTitleFromMedia(tab) {
     if (CAMERA_PLACE_KINDS.includes(row.kind)) return 'map-marker';
     if (row.kind === 'w') return 'webcam';
     if (row.kind === 'b') return 'baby-face-outline';
+    if (row.kind === 'm') return 'map-marker-radius';
     const known = entityRemoteInfo.get(row.value)?.icon || normalizeMdiIconName(sensorMetaCache.icons?.[row.value] || '');
     return known || (String(row.value).startsWith('image.') ? 'image' : 'video');
   }
@@ -24516,7 +24627,7 @@ function maybeFillTitleFromMedia(tab) {
   function cameraTileIcon(row) {
     if (row.icon) return row.icon;
     return CAMERA_PLACE_KINDS.includes(row.kind) ? 'weather-pouring' : row.kind === 'w' ? 'webcam'
-      : row.kind === 'b' ? 'baby-face-outline' : '';
+      : row.kind === 'b' ? 'baby-face-outline' : row.kind === 'm' ? 'map-marker-radius' : '';
   }
 
   function cameraOwnCoordinatesEntry() {
@@ -24546,6 +24657,25 @@ function maybeFillTitleFromMedia(tab) {
       field = '<div>' + fieldLabel(cameraText('address'), id + '_url') + '<input type="url" id="' + id +
         '_url" data-camera-url placeholder="https://" spellcheck="false" autocomplete="off" value="' + escapeHtml(row.value) + '">' +
         '<div class="camera-entry-fail" id="' + id + '_fail" hidden>' + escapeHtml(cameraText('noPictureFound')) + '</div></div>';
+    } else if (editor.source === 'm') {
+      // The entities the map shows, its closest zoom, and the access to Home
+      // Assistant the panel asks for their positions with. The token only
+      // goes to the panel (cameraMapSaveAccess); it is never read back.
+      field = '<div>' + fieldLabel(cameraText('mapEntities'), id + '_map_query') +
+        '<div class="camera-entry-map-list" id="' + id + '_map_list">' + cameraMapListHtml(id, row) + '</div>' +
+        '<div class="camera-entry-res"><button type="button" class="btn" id="' + id + '_map_query" data-camera-map-query>' +
+        escapeHtml(cameraText('mapQuery')) + '</button></div>' +
+        '<div class="camera-entry-fail" id="' + id + '_map_fail" hidden>' + escapeHtml(cameraText('mapFailed')) + '</div></div>' +
+        '<div><label for="' + id + '_map_zoom">' + escapeHtml(cameraText('mapZoom')) + '</label><select id="' + id +
+        '_map_zoom" data-camera-map-option>' + [12, 13, 14, 15, 16, 17, 18, 19].map(zoom => '<option value="' + zoom + '"' +
+          (Number(row.zoom || 16) === zoom ? ' selected' : '') + '>' + zoom + '</option>').join('') + '</select></div>' +
+        '<div><label for="' + id + '_ha_url">' + escapeHtml(cameraText('mapHaAddress')) + '</label><input type="url" id="' + id +
+        '_ha_url" placeholder="http://homeassistant.local:8123" spellcheck="false" autocomplete="off"></div>' +
+        '<div><label for="' + id + '_ha_token">' + escapeHtml(cameraText('mapHaToken')) + '</label>' +
+        '<div class="camera-entry-res"><input type="password" id="' + id + '_ha_token" spellcheck="false" autocomplete="off">' +
+        '<button type="button" class="btn" id="' + id + '_ha_save" data-camera-ha-save>' + escapeHtml(cameraText('mapHaSave')) +
+        '</button></div><div class="camera-entry-fail" id="' + id + '_ha_fail" hidden>' + escapeHtml(cameraText('mapFailed')) +
+        '</div></div>';
     } else if (editor.source === 'b') {
       // The camera's address, and what applies while its picture is shown.
       const camera = cameraBabycam(row.value);
@@ -24609,7 +24739,8 @@ function maybeFillTitleFromMedia(tab) {
   }
 
   function cameraEntryPlaceholder(editor) {
-    return editor.source === 'w' ? cameraText('newWebcam') : editor.source === 'b' ? cameraText('newBabycam') : t('entityPickerChoose');
+    return editor.source === 'w' ? cameraText('newWebcam') : editor.source === 'b' ? cameraText('newBabycam')
+      : editor.source === 'm' ? cameraText('newMap') : t('entityPickerChoose');
   }
 
   function cameraEntryHtml(tab, editor, row, index) {
@@ -24639,11 +24770,11 @@ function maybeFillTitleFromMedia(tab) {
     const rows = editor.rows[editor.source];
     const label = document.getElementById(tab + '_camera_list_label');
     if (label) label.textContent = cameraText(editor.source === 'r' ? 'listPlaces' : editor.source === 'w' ? 'listWebcams'
-      : editor.source === 'b' ? 'listBabycams' : 'entity');
+      : editor.source === 'b' ? 'listBabycams' : editor.source === 'm' ? 'listMaps' : 'entity');
     const add = document.getElementById(tab + '_camera_add');
     if (add) {
       add.textContent = cameraText(editor.source === 'r' ? 'addPlace' : editor.source === 'w' ? 'addWebcam'
-        : editor.source === 'b' ? 'addBabycam' : 'addEntity');
+        : editor.source === 'b' ? 'addBabycam' : editor.source === 'm' ? 'addMap' : 'addEntity');
       add.classList.toggle('hidden', rows.length >= CAMERA_MAX_ENTRIES);
     }
     if (editor.open >= rows.length) editor.open = -1;
@@ -24651,6 +24782,7 @@ function maybeFillTitleFromMedia(tab) {
     if (open) cameraTeachPicker(open);
     list.innerHTML = rows.map((row, index) => cameraEntryHtml(tab, editor, row, index)).join('');
     if (editor.source === 'b') cameraBabycamLoadSizes(tab, false);
+    if (editor.source === 'm' && open) cameraMapLoadAccess(tab);
     if (typeof setupEntityPickers === 'function') setupEntityPickers(list);
     cameraRenderShows(tab);
     cameraWatchSources(tab);
@@ -24703,7 +24835,7 @@ function maybeFillTitleFromMedia(tab) {
   // color follows a radar or a webcam unless another color was chosen.
   function cameraSourceChanged(tab) {
     const editor = cameraEditor(tab);
-    const source = ['r', 'w', 'b'].includes(document.getElementById(tab + '_camera_source')?.value)
+    const source = ['r', 'w', 'b', 'm'].includes(document.getElementById(tab + '_camera_source')?.value)
       ? document.getElementById(tab + '_camera_source').value : 'h';
     if (source === editor.source) return;
     editor.source = source;
@@ -24841,10 +24973,20 @@ function maybeFillTitleFromMedia(tab) {
       cameraBabycamLoadSizes(tab, true);
       return;
     }
+    if (target.closest('[data-camera-map-query]')) {
+      cameraMapQuery(tab);
+      return;
+    }
+    if (target.closest('[data-camera-ha-save]')) {
+      cameraMapSaveAccess(tab);
+      return;
+    }
     if (target.closest('[data-camera-add]')) {
       if (rows.length >= CAMERA_MAX_ENTRIES) return;
       const kind = editor.source === 'r' ? 'r' : editor.source;
-      rows.push({ kind, value: '', title: '', icon: '', name: '', line: '' });
+      rows.push({ kind, value: '', title: '', icon: '', name: kind === 'm' ? cameraText('map') : '', line: '' });
+      // A new map opens at once: its entities are chosen there.
+      if (kind === 'm') editor.open = rows.length - 1;
       renderCameraEntries(tab);
       return;
     }
@@ -24930,6 +25072,21 @@ function maybeFillTitleFromMedia(tab) {
         if (title) title.value = host;
       }
       cameraWatchSources(tab);
+    } else if (target.matches('[data-camera-map-entity]') || target.matches('[data-camera-map-option]')) {
+      const list = document.getElementById(tab + '_camera_entry_map_list');
+      row.entities = Array.from(list?.querySelectorAll('[data-camera-map-entity]:checked') || [])
+        .map(box => box.dataset.cameraMapEntity).slice(0, CAMERA_MAP_ENTITIES);
+      row.zoom = Number(document.getElementById(tab + '_camera_entry_map_zoom')?.value) || 16;
+      row.value = cameraMapValue(row.zoom, row.entities);
+      cameraMapDescribe(row);
+      // A fifth entity cannot be ticked.
+      for (const box of list?.querySelectorAll('[data-camera-map-entity]') || []) {
+        box.disabled = !box.checked && row.entities.length >= CAMERA_MAP_ENTITIES;
+      }
+      if (!row.title) {
+        const title = document.getElementById(tab + '_camera_entry_title');
+        if (title) title.value = row.name;
+      }
     } else if (target.matches('[data-camera-ip]') || target.matches('[data-camera-option]')) {
       const res = Number(document.getElementById(tab + '_camera_entry_res')?.value) || 0;
       row.lowRes = res === 1;

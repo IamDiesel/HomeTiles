@@ -42,6 +42,8 @@
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_audio.h"
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_fetch.h"
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_talk.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/map_service.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/map_view.h"
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/panel_video.h"
 #else
 #define CAMERA_STREAM_BABYCAM 0
@@ -183,6 +185,9 @@ uint8_t* g_soft_work = nullptr;
 // A direct camera (babycam://): its frames come in the camera's own size and
 // are reduced by 2^g_direct_shift into the frame buffer while decoding.
 bool g_direct = false;
+// A map (map://<entity id>, map_view.h): drawn into the frame buffers by the
+// camera task, nothing is decoded.
+bool g_map = false;
 uint8_t g_direct_shift = 0;
 // A direct camera's picture in the full screen: what is cut off left and
 // above of the reduced picture.
@@ -1960,13 +1965,81 @@ static void run_babycam_task() {
   babycam_talk::lowResEnd();
   finish_camera_task(-1, input);
 }
+
+// A map instead of a camera: the picture again whenever a tile or a position
+// arrived, and every few seconds so its positions stay asked for.
+constexpr char kMapScheme[] = "map://";
+constexpr uint32_t kMapRedrawMs = 5000;
+constexpr uint32_t kMapNothingMs = 15000;
+constexpr uint16_t kMapPanelSide = 360;
+
+static void run_map_task() {
+  set_status(camera_text().camera_http_connecting);
+  const String url = g_url;
+  map_view::Spec spec;
+  if (!map_view::parse(url.c_str() + sizeof(kMapScheme) - 1, spec)) {
+    Serial.println("[CameraStream] Map: invalid entry");
+    set_status(camera_text().camera_invalid_response, true);
+    return;
+  }
+  uint16_t w = g_frame_w, h = g_frame_h;
+  if (kPanelVideo && g_full_mode) {
+    // Straight to the panel (panel_video.h): its own 360 x 360 pixels.
+    w = h = kMapPanelSide < g_frame_h ? kMapPanelSide : g_frame_h;
+    if (w > g_frame_w) w = h = g_frame_w;
+  }
+  const uint32_t started_ms = millis();
+  uint32_t drawn_version = 0;
+  uint32_t drawn_ms = 0;
+  bool shown = false;
+  while (!g_stop_requested) {
+    const uint32_t now = millis();
+    const uint32_t version = map_service::version();
+    if (!drawn_ms || version != drawn_version || now - drawn_ms >= kMapRedrawMs) {
+      const int8_t index = acquire_write_buffer();
+      if (index >= 0) {
+        const uint32_t render_started_ms = millis();
+        const map_view::Drawn drawn = map_view::render(spec, g_pixels[index], w, h, frame_stride());
+        drawn_version = version;
+        drawn_ms = now ? now : 1;
+        if (drawn == map_view::kNothing) {
+          release_write_buffer(index);
+          if (!shown && now - started_ms >= kMapNothingMs) {
+            Serial.println("[CameraStream] Map: no position");
+            set_status(camera_text().camera_url_open_failed, true);
+            break;
+          }
+        } else {
+          if (!g_full_mode && w == g_frame_w && h == g_frame_h) apply_rounded_frame_corners(g_pixels[index]);
+          g_images[index].header.w = w;
+          g_images[index].header.h = h;
+          publish_write_buffer(index);
+          ++g_worker_frame_count;
+          if (!shown) {
+            shown = true;
+            Serial.printf("[CameraStream] Map %ux%u: first picture after %lu ms (drawn in %lu ms, %s)\n",
+                          static_cast<unsigned>(w), static_cast<unsigned>(h),
+                          static_cast<unsigned long>(millis() - started_ms),
+                          static_cast<unsigned long>(millis() - render_started_ms),
+                          drawn == map_view::kComplete ? "complete" : "tiles loading");
+            set_status(camera_text().camera_ready);
+          }
+        }
+      }
+    }
+    vTaskDelay(pdMS_TO_TICKS(120));
+  }
+  finish_camera_task(-1, nullptr);
+}
 #endif  // CAMERA_STREAM_BABYCAM
 
 static void camera_task(void*) {
   // Keep all worker-owned objects inside this scope so cleanup completes
   // before FreeRTOS releases the PSRAM-backed task stack.
 #if CAMERA_STREAM_BABYCAM
-  if (g_direct) {
+  if (g_map) {
+    run_map_task();
+  } else if (g_direct) {
     run_babycam_task();
   } else {
     run_camera_task();
@@ -2024,6 +2097,7 @@ bool camera_stream_start(const char* url, uint32_t corner_rgb, bool full_screen,
   g_full_shown = false;
 #if CAMERA_STREAM_BABYCAM
   g_direct = strncmp(url, "babycam://", 10) == 0;
+  g_map = strncmp(url, "map://", 6) == 0;
 #endif
   g_direct_shift = 0;
   // Nothing of an earlier stream is taken for this one's picture.
@@ -2340,7 +2414,7 @@ void camera_stream_process_ui(lv_obj_t* image, lv_obj_t* status_label) {
   if (ready >= 0 && can_try_direct_preview) {
     const uint32_t started_us = micros();
 #if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
-    if (g_full_mode && g_direct) {
+    if (g_full_mode && (g_direct || g_map)) {
       panel_video::frame(g_pixels[ready], g_images[ready].header.w, g_images[ready].header.h, frame_stride());
     } else
 #endif

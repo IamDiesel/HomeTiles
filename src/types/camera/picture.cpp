@@ -12,6 +12,8 @@
 #if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_snapshot.h"
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_talk.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/map_service.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/map_view.h"
 #endif
 #include "src/network/bridge/bridge_images.h"
 #include "src/network/mqtt/mqtt_handlers.h"
@@ -57,6 +59,7 @@ struct PictureTile {
   // A camera the panel reaches itself: when its picture was last asked for
   // (0: never).
   uint32_t direct_ms = 0;
+  uint32_t map_version = 0;  // map_service::version() of a map tile's picture
 };
 
 std::vector<PictureTile*> g_tiles;
@@ -430,10 +433,32 @@ void attach(lv_obj_t* card, lv_obj_t* icon, lv_obj_t* title, const Tile& tile, c
 // The tiles of a camera the panel reaches itself: a finished picture is
 // shown, and the next one asked for at the tile's interval while the tile is
 // on screen, the display awake and no camera stream runs.
+constexpr uint32_t kMapRedrawMs = 5000;
+
 void service_direct(uint32_t now) {
   const bool awake = !powerManager.isInSleep() && !image_screensaver_covers_ui() && !camera_popup_is_busy();
   for (PictureTile* tile : g_tiles) {
     if (!is_direct(tile->entity)) continue;
+    if (is_map(tile->entity)) {
+      // Drawn here from what is in RAM: again when a tile or a position
+      // arrived, and every few seconds so its positions stay asked for.
+      if (!awake || !on_screen(tile->card)) continue;
+      const uint32_t version = map_service::version();
+      if (tile->direct_ms && version == tile->map_version && now - tile->direct_ms < kMapRedrawMs) continue;
+      tile->direct_ms = now ? now : 1;
+      tile->map_version = version;
+      map_view::Spec spec;
+      if (!map_view::parse(tile->entity.c_str(), spec)) continue;
+      uint16_t* pixels = static_cast<uint16_t*>(
+          heap_caps_malloc(static_cast<size_t>(tile->width) * tile->height * 2U, MALLOC_CAP_SPIRAM));
+      if (!pixels) continue;
+      if (map_view::render(spec, pixels, tile->width, tile->height, tile->width) == map_view::kNothing) {
+        free(pixels);
+        continue;
+      }
+      show_pixels(*tile, pixels, "map");
+      return;
+    }
     uint16_t* pixels = babycam_snapshot::take(tile->width, tile->height, tile->fit);
     if (pixels) {
       show_pixels(*tile, pixels, "direct");
@@ -462,6 +487,10 @@ void service() {
     g_parked.erase(g_parked.begin());
   }
   vacuum_map::service();
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+  // Under an open popup too: its map waits for the tiles decoded here.
+  map_service::service();
+#endif
   if (g_topics_due || now - g_topics_ms >= kTopicsEveryMs) {
     g_topics_due = false;
     g_topics_ms = now;

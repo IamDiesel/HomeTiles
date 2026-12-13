@@ -26,14 +26,15 @@ void append_camera_fields_html(String& html, const String& tab_id) {
   html += "<input type=\"hidden\" id=\"" + tab_id + "_camera_entity\"><input type=\"hidden\" id=\"" + tab_id +
           "_camera_entries\">\n";
   html += "              <div class=\"tile-place camera-tile-fields\" data-tile-place=\"head\">\n";
-  // "BabyCam" only where the panel can fetch a camera's picture itself and has
+  // "BabyCam" and "Karte" only where the panel can fetch a camera's picture itself and has
   // a microphone to talk to it (video/camera_stream.cpp CAMERA_STREAM_BABYCAM).
   const SwitchChoice sources[] = {{"h", tr.camera_source_ha},
                                   {"r", tr.camera_source_radar},
                                   {"w", tr.camera_source_webcam},
-                                  {"b", tr.camera_source_babycam}};
+                                  {"b", tr.camera_source_babycam},
+                                  {"m", tr.camera_source_map}};
 #if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
-  const size_t source_count = 4;
+  const size_t source_count = 5;
 #else
   const size_t source_count = 3;
 #endif

@@ -243,7 +243,7 @@ volatile int g_view_request = 0;
 }
 void requestView(bool open) { g_view_request = open ? 1 : 2; }
 void requestFullView() { g_view_request = 3; }
-char g_view_entity[48] = "babycam.direct";
+char g_view_entity[320] = "babycam.direct";
 void setViewEntity(const char* entity) { snprintf(g_view_entity, sizeof(g_view_entity), "%s", entity && entity[0] ? entity : "babycam.direct"); }
 const char* viewEntity() { return g_view_entity; }
 int takeViewRequest() {

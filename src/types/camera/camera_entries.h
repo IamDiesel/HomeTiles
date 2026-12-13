@@ -22,6 +22,12 @@
 //      The panel fetches its picture and sound itself and talks to it; its
 //      entity id "babycam.<a>_<b>_<c>_<d>[_l|_r<n>][_m][_g<n>][_f]" never goes to the Bridge.
 //
+//   m  a map of Home Assistant entities with a position (user 2026-12-13),
+//      value "z<zoom>,<entity>[,<entity>...]": the closest zoom (3..19) and
+//      up to four entities (device_tracker, person, zone, ...). The panel
+//      loads the map tiles and asks Home Assistant for the positions itself;
+//      its entity id "map.<value>" never goes to the Bridge.
+//
 // An empty own title takes <name>, an empty own icon the entity's. <button>
 // (#178, user 2026-12-11) is what the entry's button in the popup runs: what a
 // Button tile takes, a scene, script or button entity id or a Bridge alias;
@@ -59,6 +65,7 @@ constexpr char kRadarPlace = 'r';
 constexpr char kRadarCoordinates = 'c';
 constexpr char kWebcam = 'w';
 constexpr char kBabycam = 'b';
+constexpr char kMap = 'm';
 
 struct Entry {
   char kind = kHomeAssistant;
@@ -232,6 +239,50 @@ inline bool parse_babycam_entity(const char* entity, char* ip, bool& low_res, bo
   return true;
 }
 
+// A map entry's value: its closest zoom and its entities.
+constexpr unsigned kMapZoomMin = 3;
+constexpr unsigned kMapZoomMax = 19;
+constexpr unsigned kMapZoom = 16;
+constexpr size_t kMapEntities = 4;
+constexpr size_t kMapEntityChars = 71;
+constexpr size_t kMapValue = 300;
+
+// An entity id as Home Assistant writes it: <domain>.<object id>.
+inline bool plain_entity(const std::string& text) {
+  const size_t dot = text.find('.');
+  if (dot == std::string::npos || dot == 0 || text.size() > kMapEntityChars) return false;
+  for (size_t i = 0; i < dot; ++i) {
+    if (!((text[i] >= 'a' && text[i] <= 'z') || text[i] == '_')) return false;
+  }
+  return plain_part(text.c_str() + dot + 1);
+}
+
+inline bool parse_map(const std::string& value, unsigned& zoom, std::vector<std::string>& entities) {
+  zoom = kMapZoom;
+  entities.clear();
+  if (value.size() > kMapValue || value.size() < 2 || value[0] != 'z') return false;
+  size_t end = value.find(',');
+  if (end == std::string::npos || end < 2 || end > 3) return false;
+  unsigned number = 0;
+  for (size_t i = 1; i < end; ++i) {
+    if (value[i] < '0' || value[i] > '9') return false;
+    number = number * 10 + static_cast<unsigned>(value[i] - '0');
+  }
+  if (number < kMapZoomMin || number > kMapZoomMax) return false;
+  zoom = number;
+  while (end != std::string::npos) {
+    const size_t next = value.find(',', end + 1);
+    const std::string entity = value.substr(end + 1, next == std::string::npos ? std::string::npos : next - end - 1);
+    if (!plain_entity(entity) || entities.size() >= kMapEntities) return false;
+    for (const std::string& other : entities) {
+      if (other == entity) return false;
+    }
+    entities.push_back(entity);
+    end = next;
+  }
+  return !entities.empty();
+}
+
 // The entity id of an entry, "" when its value names nothing.
 inline std::string entity_of(char kind, const std::string& value) {
   char hash[16];
@@ -276,6 +327,12 @@ inline std::string entity_of(char kind, const std::string& value) {
       if (gain != kBabycamGain) id += "_g" + std::to_string(static_cast<unsigned>(gain));
       if (filter) id += "_f";
       return id;
+    }
+    case kMap: {
+      unsigned zoom = 0;
+      std::vector<std::string> entities;
+      if (!parse_map(value, zoom, entities)) return "";
+      return "map." + value;
     }
     default:
       return "";
@@ -366,7 +423,7 @@ inline size_t index_of(const std::vector<Entry>& entries, const char* entity) {
 }
 
 // What the panel reaches itself: nothing of it is declared to the Bridge.
-inline bool is_direct(const Entry& entry) { return entry.kind == kBabycam; }
+inline bool is_direct(const Entry& entry) { return entry.kind == kBabycam || entry.kind == kMap; }
 
 inline bool is_bridge_source(const Entry& entry) { return entry.kind != kHomeAssistant && !is_direct(entry); }
 

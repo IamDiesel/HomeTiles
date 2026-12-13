@@ -17,7 +17,10 @@
 #include "src/types/camera/camera_entries.h"
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_talk.h"
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/voice_filter.h"
-#include "src/devices/waveshare_s3_touch_lcd_1_85c/map_probe.h"
+#include "src/web/server/handlers/web_admin_handler_utils.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/ha_api.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/map_service.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/map_view.h"
 #endif
 
 WebAdminServer webAdminServer;
@@ -324,16 +327,137 @@ bool WebAdminServer::start() {
     }));
     // BabyCam push-to-talk: state; ?ip= stores the camera's address
     // (empty clears it).
-    // Map feasibility probe: ?z=&x=&y= starts a fetch; without, the state.
-    server.on("/api/debug/map-probe", HTTP_GET, guarded([this]() {
-      if (this->server.hasArg("z")) {
-        map_probe::start(static_cast<uint8_t>(this->server.arg("z").toInt()),
-                         static_cast<uint32_t>(this->server.arg("x").toInt()),
-                         static_cast<uint32_t>(this->server.arg("y").toInt()));
+    // The map source's access to Home Assistant (ha_api.h). The token is
+    // taken and never given out.
+    server.on("/api/hamap/config", HTTP_GET, guarded([this]() {
+      char url[ha_api::kUrlChars];
+      bool has_token = false;
+      ha_api::describe(url, sizeof(url), has_token);
+      String body = "{\"url\":\"";
+      body += url;  // no quote or backslash (ha_api.cpp validUrl)
+      body += "\",\"token\":";
+      body += has_token ? "true" : "false";
+      body += "}";
+      this->server.send(200, "application/json", body);
+    }));
+    server.on("/api/hamap/config", HTTP_POST, guarded([this]() {
+      const String url = this->server.arg("url");
+      const bool with_token = this->server.hasArg("token") && this->server.arg("token").length();
+      String token = with_token ? this->server.arg("token") : String();
+      token.trim();
+      const bool ok = ha_api::setConfig(url.c_str(), with_token ? token.c_str() : nullptr);
+      this->server.send(ok ? 200 : 400, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    }));
+    // Home Assistant's entities with a position, one "entity_id|name" a line.
+    server.on("/api/hamap/entities", HTTP_GET, guarded([this]() {
+      constexpr size_t kBytes = 12288;
+      char* list = static_cast<char*>(heap_caps_malloc(kBytes, MALLOC_CAP_SPIRAM));
+      if (!list) {
+        this->server.send(500, "application/json", "{\"ok\":false,\"status\":0}");
+        return;
       }
-      char state[360];
-      map_probe::describe(state, sizeof(state));
+      const int status = ha_api::renderTemplate(
+          "{% for s in states if s.attributes.latitude is number and s.attributes.longitude is number %}"
+          "{{ s.entity_id }}|{{ s.name | replace('|', ' ') | replace('\n', ' ') }}\n{% endfor %}",
+          list, kBytes);
+      String body = "{\"ok\":";
+      body += status == 200 ? "true" : "false";
+      body += ",\"status\":";
+      body += status;
+      body += ",\"entities\":[";
+      bool first = true;
+      for (char* line = status == 200 ? list : nullptr; line && *line;) {
+        char* end = strchr(line, '\n');
+        if (end) *end = '\0';
+        char* bar = strchr(line, '|');
+        if (bar && bar != line) {
+          *bar = '\0';
+          if (!first) body += ',';
+          first = false;
+          body += "[\"";
+          web_admin_handlers::appendJsonEscaped(body, String(line));
+          body += "\",\"";
+          web_admin_handlers::appendJsonEscaped(body, String(bar + 1));
+          body += "\"]";
+        }
+        line = end ? end + 1 : nullptr;
+      }
+      body += "]}";
+      free(list);
+      this->server.send(200, "application/json", body);
+    }));
+    // Map debug: ?set=<entity>,<lat>,<lon>[,<radius>] gives a position without
+    // Home Assistant; the state as JSON.
+    server.on("/api/debug/map", HTTP_GET, guarded([this]() {
+      if (this->server.hasArg("set")) {
+        const String set = this->server.arg("set");
+        char entity[80];
+        double lat = 0, lon = 0, radius = 0;
+        const int fields = sscanf(set.c_str(), "%79[^,],%lf,%lf,%lf", entity, &lat, &lon, &radius);
+        if (fields >= 3) map_service::inject(entity, lat, lon, static_cast<float>(radius));
+      }
+      char state[420];
+      map_service::describe(state, sizeof(state));
       this->server.send(200, "application/json", state);
+    }));
+    // Map debug: the picture of ?e=<map entity id> at ?w= x ?h= as a BMP.
+    server.on("/api/debug/map.bmp", HTTP_GET, guarded([this]() {
+      map_view::Spec spec;
+      int w = this->server.arg("w").toInt(), h = this->server.arg("h").toInt();
+      if (w < 32 || w > 480) w = 360;
+      if (h < 32 || h > 480) h = 360;
+      if (!map_view::parse(this->server.arg("e").c_str(), spec)) {
+        this->server.send(400, "text/plain", "no map entity");
+        return;
+      }
+      uint16_t* pixels = static_cast<uint16_t*>(heap_caps_malloc(static_cast<size_t>(w) * h * 2U, MALLOC_CAP_SPIRAM));
+      const size_t row_bytes = (static_cast<size_t>(w) * 3U + 3U) & ~3U;
+      uint8_t* row = static_cast<uint8_t*>(heap_caps_malloc(row_bytes, MALLOC_CAP_SPIRAM));
+      if (!pixels || !row) {
+        free(pixels);
+        free(row);
+        this->server.send(500, "text/plain", "no memory");
+        return;
+      }
+      const map_view::Drawn drawn = map_view::render(spec, pixels, static_cast<uint16_t>(w), static_cast<uint16_t>(h),
+                                                     static_cast<uint16_t>(w));
+      uint8_t header[54] = {'B', 'M'};
+      const uint32_t data_bytes = static_cast<uint32_t>(row_bytes) * h;
+      const auto put32 = [&](size_t at, uint32_t value) {
+        for (int i = 0; i < 4; ++i) header[at + i] = static_cast<uint8_t>(value >> (8 * i));
+      };
+      put32(2, 54 + data_bytes);
+      put32(10, 54);
+      put32(14, 40);
+      put32(18, static_cast<uint32_t>(w));
+      put32(22, static_cast<uint32_t>(-h));  // top row first
+      header[26] = 1;
+      header[28] = 24;
+      put32(34, data_bytes);
+      this->server.sendHeader("Connection", "close");
+      this->server.sendHeader("X-Map-Drawn", String(static_cast<int>(drawn)));
+      this->server.setContentLength(sizeof(header) + data_bytes);
+      this->server.send(200, "image/bmp", "");
+      this->server.sendContent(reinterpret_cast<const char*>(header), sizeof(header));
+      WebSendPacer pacer;
+      memset(row, 0, row_bytes);
+      for (int y = 0; y < h; ++y) {
+        const uint16_t* source = pixels + static_cast<size_t>(y) * w;
+        for (int x = 0; x < w; ++x) {
+          const uint16_t pixel = source[x];
+          row[x * 3] = static_cast<uint8_t>((pixel & 31) << 3);
+          row[x * 3 + 1] = static_cast<uint8_t>(((pixel >> 5) & 63) << 2);
+          row[x * 3 + 2] = static_cast<uint8_t>((pixel >> 11) << 3);
+        }
+        this->server.sendContent(reinterpret_cast<const char*>(row), row_bytes);
+        if ((y & 7) == 7) {
+          delay(1);
+          yield();
+          pacer.wait(sizeof(header) + static_cast<size_t>(y + 1) * row_bytes);
+        }
+      }
+      free(pixels);
+      free(row);
     }));
     server.on("/api/babycam/resolutions", HTTP_GET, guarded([this]() {
       char list[200];

@@ -113,6 +113,7 @@ String camera_entry_icon(const camera_entries::Entry& entry) {
   if (icon.length()) return icon;
   if (entry.kind == camera_entries::kWebcam) return "webcam";
   if (entry.kind == camera_entries::kBabycam) return "baby-face-outline";
+  if (entry.kind == camera_entries::kMap) return "map-marker-radius";
   if (entry.kind != camera_entries::kHomeAssistant) return "weather-pouring";
   icon = normalizeMdiIconName(haBridgeConfig.findEntityIcon(entry.entity.c_str()));
   if (icon.length()) return icon;

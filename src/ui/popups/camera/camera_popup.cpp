@@ -268,9 +268,13 @@ std::vector<KeptPicture> g_kept_pictures;
 // ---- A camera the panel reads itself (a BabyCam app, user 2026-12-13) --------
 // Its entity id starts with "babycam."; nothing of it goes to the Bridge: the
 // stream starts at once from the camera's address.
+// A map the panel draws itself (camera_entries.h kMap): a direct source
+// without sound and talking.
+static bool is_map_entity(const char* entity) { return entity && strncmp(entity, "map.", 4) == 0; }
+
 static bool is_direct_entity(const char* entity) {
 #if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
-  return entity && strncmp(entity, "babycam.", 8) == 0;
+  return entity && (strncmp(entity, "babycam.", 8) == 0 || strncmp(entity, "map.", 4) == 0);
 #else
   (void)entity;
   return false;
@@ -480,7 +484,8 @@ static void show_bar(CameraPopupContext* ctx) {
     set_shown(obj, shown);
   }
   set_shown(ctx->menu_button, many);
-  if (ctx->talk_button) set_shown(ctx->talk_button, !shown && is_direct_entity(ctx->entity_id.c_str()));
+  if (ctx->talk_button) set_shown(ctx->talk_button, !shown && is_direct_entity(ctx->entity_id.c_str()) &&
+                                                !is_map_entity(ctx->entity_id.c_str()));
   // The entry's button left of the menu button (user 2026-12-11: between the
   // time bar and "...", the bar a little shorter).
   // With its own title it is a pill with the icon and the title, growing with
@@ -1202,6 +1207,7 @@ static void open_menu(CameraPopupContext* ctx) {
   const auto& text = camera_text();
   const char kind = ctx->entries.empty() ? camera_entries::kHomeAssistant : ctx->entries[0].kind;
   lv_label_set_text(ctx->menu_title, kind == camera_entries::kBabycam          ? text.camera_source_babycam
+                                     : kind == camera_entries::kMap            ? text.camera_source_map
                                      : kind == camera_entries::kWebcam         ? text.camera_source_webcam
                                      : kind == camera_entries::kHomeAssistant ? text.screensaver_picture_entity
                                                                               : text.camera_place);
@@ -1692,6 +1698,10 @@ void open_direct_stream(bool full) {
   ctx->bridge_response_deadline_ms = 0;
   ctx->live_kind = true;
   camera_popup_set_status(camera_text().camera_connecting, false);
+  if (is_map_entity(ctx->entity_id.c_str())) {
+    start_camera_stream(String("map://") + ctx->entity_id, full);
+    return;
+  }
   babycam_talk::useEntity(ctx->entity_id.c_str());
   start_camera_stream(String("babycam://") + babycam_talk::cameraIp(), full);
 }

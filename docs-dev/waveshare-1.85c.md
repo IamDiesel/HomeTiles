@@ -150,6 +150,39 @@ All under the Web Admin's guard.
 | `/api/debug/mic-test?start=1&seconds=5` | records the microphone |
 | `/api/debug/mic-test.wav[?filter=1]` | the recording, optionally through the voice filter |
 
+## Map source
+
+A Camera tile entry of kind `m` shows Home Assistant entities with a position
+on an OpenStreetMap map: in the tile, the popup and full screen. Nothing of it
+goes through the Bridge or needs a change in Home Assistant.
+
+- Entry value: `z<zoom>,<entity>[,<entity>...]`, zoom 3 to 19 (the closest the
+  map goes), up to four entities; the tile's entity id is `map.<value>`
+  (`camera_entries.h`, `parse_map`).
+- Positions: `ha_api.*` asks Home Assistant's REST API
+  (`GET /api/states/<entity>`, attributes `latitude`, `longitude`, a zone's
+  `radius`) every 10 s while a map is shown. Address and long-lived token are
+  stored in NVS (`hamap`); `GET /api/hamap/config` tells only whether a token
+  is stored. `GET /api/hamap/entities` lists the entities with a position
+  (one template request) for the Web Admin.
+- Tiles: `map_service.*` loads 256 px PNG tiles from `tile.openstreetmap.org`
+  over HTTPS, keeps them in LittleFS (`/_map`, 700 KB at most, emptied when
+  full) and up to ten decoded in PSRAM. `png565.*` decodes with the ROM's
+  inflate in the worker task; LVGL's lodepng failed once LVGL's heap was in
+  use.
+- Picture: `map_view.*` fits all known positions (zoom out as far as needed),
+  draws zones as discs and trackers as coloured markers, and the attribution.
+  The popup goes through `camera_stream` (`map://<entity id>`).
+- The tile server sees the panel's address and the area shown.
+- Debug: `/api/debug/map` (state), `?set=<entity>,<lat>,<lon>[,<radius>]` (a
+  position without Home Assistant), `/api/debug/map.bmp?e=<map entity>&w=&h=`
+  (the picture as BMP).
+- Checked on the board against a stand-in for Home Assistant's API: entity
+  list, polling, redraw on movement, popup and full screen. Not yet checked:
+  a real Home Assistant with a token, HTTPS to Home Assistant, saving a map
+  tile from the Web Admin on the board (covered by
+  `tools/tests/web/test-camera-map-editor.mjs` in the browser only).
+
 ## Build
 
 The toolchain is kept outside the repository in `.toolchain/` (excluded via
