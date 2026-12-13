@@ -4233,6 +4233,10 @@ select.setup-from:hover { background-color:#333333; }
 .camera-tile-fields > .switch-choices, [id$="_camera_tap_row"] > .switch-choices, .camera-picture-fields > .switch-choices {
   display:grid; grid-auto-columns:auto; width:100%; box-sizing:border-box;
 }
+/* The source choice has up to five entries (1.85C: BabyCam, Map): on a narrow
+   page they go to a second line instead of out of the panel. */
+.camera-tile-fields > [id$="_camera_source_choices"] { display:flex; flex-wrap:wrap; }
+.camera-tile-fields > [id$="_camera_source_choices"] > button { flex:1 1 auto; }
 [id$="_camera_every_row"] {
   display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.35fr); gap:9px 10px; align-items:center; margin-bottom:9px;
 }
