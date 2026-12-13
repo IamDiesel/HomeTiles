@@ -11,6 +11,8 @@
 #include "src/types/camera/camera_entries.h"
 #include <HTTPClient.h>
 #include <Preferences.h>
+
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/voice_filter.h"
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include <driver/i2s_std.h>
@@ -38,6 +40,8 @@ constexpr int kShift = 14;
 char g_ip[16] = {};
 // The microphone's gain when talking (camera_entries.h, the entry's option).
 volatile uint8_t g_gain = 4;
+// The voice filter when talking (the entry's ",filter").
+volatile bool g_filter = false;
 bool g_ip_loaded = false;
 char g_uuid[37] = {};
 volatile bool g_want = false;
@@ -160,6 +164,8 @@ void task(void*) {
     static int16_t pcm[kPacketSamples];
     int32_t dc = 0;  // slow high-pass against the microphone's offset
     int32_t envelope = 0;
+    const bool filter = g_filter;
+    VoiceFilter voice(static_cast<float>(kRate));
     constexpr int32_t kLimit = 26000;
     while (g_want && millis() - stats.started_ms < kMaxTalkMs) {
       size_t got = 0;
@@ -169,6 +175,7 @@ void task(void*) {
         int32_t value = raw[i] >> kShift;
         dc += (value - dc) / 256;
         value -= dc;
+        if (filter) value = static_cast<int32_t>(voice.process(static_cast<float>(value)));
         // The gain gives way to loud passages instead of clipping them (user
         // 2026-12-13: distorted from gain 2 on): an envelope with instant
         // attack and ~0.1 s release keeps the peaks below kLimit.
@@ -461,7 +468,9 @@ void useEntity(const char* entity) {
   bool low_res = false, mute = false;
   uint8_t gain = camera_entries::kBabycamGain;
   uint16_t rows = 0;
-  if (!camera_entries::parse_babycam_entity(entity, ip, low_res, mute, gain, rows)) return;
+  bool filter = false;
+  if (!camera_entries::parse_babycam_entity(entity, ip, low_res, mute, gain, rows, filter)) return;
+  g_filter = filter;
   g_rows = rows;
   low_res = low_res || rows;
   g_gain = gain;

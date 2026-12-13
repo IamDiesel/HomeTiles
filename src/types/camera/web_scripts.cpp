@@ -76,6 +76,7 @@ void append_camera_scripts(String& html) {
   add_text("babycamResSmallest", tr.camera_babycam_res_smallest);
   add_text("babycamResQuery", tr.camera_babycam_res_query);
   add_text("babycamResFailed", tr.camera_babycam_res_failed);
+  add_text("babycamFilter", tr.camera_babycam_filter);
   add_text("remove", tr.camera_remove);
   add_text("title", tr.admin_title);
   add_text("auto", tr.tile_title_auto);

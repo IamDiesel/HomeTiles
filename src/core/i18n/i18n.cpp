@@ -850,6 +850,7 @@ static const Strings kStringsDe = {
     "Kleinste",
     "Von Kamera abfragen",
     "Kamera nicht erreichbar",
+    "Sprachfilter",
 };
 
 static const Strings kStringsEn = {
@@ -1695,6 +1696,7 @@ static const Strings kStringsEn = {
     "Smallest",
     "Ask the camera",
     "Camera not reachable",
+    "Voice filter",
 };
 
 static const Strings kStringsFr = {
@@ -2540,6 +2542,7 @@ static const Strings kStringsFr = {
     "La plus petite",
     "Demander à la caméra",
     "Caméra injoignable",
+    "Filtre vocal",
 };
 
 static const LocaleProfile kLocaleDe = {
@@ -3803,6 +3806,7 @@ static const Strings kStringsPl = {
     "Najmniejsza",
     "Zapytaj kamerę",
     "Kamera niedostępna",
+    "Filtr głosu",
 };
 
 static const Strings kStringsCs = {
@@ -4618,6 +4622,7 @@ static const Strings kStringsCs = {
     "Nejmenší",
     "Zeptat se kamery",
     "Kamera není dostupná",
+    "Hlasový filtr",
 };
 
 static const Strings kStringsEs = {
@@ -5433,6 +5438,7 @@ static const Strings kStringsEs = {
     "La más pequeña",
     "Preguntar a la cámara",
     "Cámara no accesible",
+    "Filtro de voz",
 };
 
 static const Strings kStringsSk = {
@@ -6248,6 +6254,7 @@ static const Strings kStringsSk = {
     "Najmenšie",
     "Opýtať sa kamery",
     "Kamera nie je dostupná",
+    "Hlasový filter",
 };
 
 static const Strings kStringsRu = {
@@ -7092,6 +7099,7 @@ static const Strings kStringsRu = {
     "Наименьшее",
     "Запросить у камеры",
     "Камера недоступна",
+    "Фильтр голоса",
 };
 
 static const LocaleProfile kLocalePl = {
@@ -8487,6 +8495,7 @@ static const Strings kStringsIt = {
     "La più piccola",
     "Chiedi alla videocamera",
     "Videocamera non raggiungibile",
+    "Filtro vocale",
 };
 
 static const LocaleProfile kLocaleIt = {

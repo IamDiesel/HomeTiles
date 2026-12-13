@@ -17,9 +17,10 @@
 //      resolution while shown), ",mute" (without its sound) and ",gain<n>"
 //      (the microphone's gain when talking: 1, 2, 8 or 16; 4 unless given)
 //      and ",res<n>" (while shown, the camera's largest resolution of at
-//      most n rows; instead of ",lowres", its smallest) where chosen.
+//      most n rows; instead of ",lowres", its smallest) and ",filter" (the voice filter
+//      when talking) where chosen.
 //      The panel fetches its picture and sound itself and talks to it; its
-//      entity id "babycam.<a>_<b>_<c>_<d>[_l|_r<n>][_m][_g<n>]" never goes to the Bridge.
+//      entity id "babycam.<a>_<b>_<c>_<d>[_l|_r<n>][_m][_g<n>][_f]" never goes to the Bridge.
 //
 // An empty own title takes <name>, an empty own icon the entity's. <button>
 // (#178, user 2026-12-11) is what the entry's button in the popup runs: what a
@@ -139,8 +140,8 @@ constexpr unsigned kBabycamRowsMin = 100;
 constexpr unsigned kBabycamRowsMax = 4320;
 
 inline bool parse_babycam(const std::string& value, char* ip, bool& low_res, bool& mute, uint8_t& gain,
-                          uint16_t& rows) {
-  low_res = mute = false;
+                          uint16_t& rows, bool& filter) {
+  low_res = mute = filter = false;
   gain = kBabycamGain;
   rows = 0;
   size_t end = value.find(',');
@@ -164,6 +165,7 @@ inline bool parse_babycam(const std::string& value, char* ip, bool& low_res, boo
     const std::string option = value.substr(end + 1, next == std::string::npos ? std::string::npos : next - end - 1);
     if (option == "lowres") low_res = true;
     else if (option == "mute") mute = true;
+    else if (option == "filter") filter = true;
     else if (option.compare(0, 3, "res") == 0 && option.size() > 3 && option.size() <= 7) {
       unsigned number = 0;
       for (size_t i = 3; i < option.size(); ++i) {
@@ -190,8 +192,8 @@ inline bool parse_babycam(const std::string& value, char* ip, bool& low_res, boo
 
 // The same from an entry's entity id (the popup knows only that).
 inline bool parse_babycam_entity(const char* entity, char* ip, bool& low_res, bool& mute, uint8_t& gain,
-                                 uint16_t& rows) {
-  low_res = mute = false;
+                                 uint16_t& rows, bool& filter) {
+  low_res = mute = filter = false;
   gain = kBabycamGain;
   rows = 0;
   if (!entity || std::strncmp(entity, "babycam.", 8) != 0) return false;
@@ -220,6 +222,10 @@ inline bool parse_babycam_entity(const char* entity, char* ip, bool& low_res, bo
     if (std::sscanf(rest + 2, "%2u%n", &number, &digits) != 1 || !babycam_gain(number) || number == kBabycamGain) return false;
     gain = static_cast<uint8_t>(number);
     rest += 2 + digits;
+  }
+  if (std::strncmp(rest, "_f", 2) == 0) {
+    filter = true;
+    rest += 2;
   }
   if (*rest) return false;
   if (ip) std::snprintf(ip, 16, "%u.%u.%u.%u", a, b, c, d);
@@ -260,13 +266,15 @@ inline std::string entity_of(char kind, const std::string& value) {
       bool low_res = false, mute = false;
       uint8_t gain = kBabycamGain;
       uint16_t rows = 0;
-      if (!parse_babycam(value, ip, low_res, mute, gain, rows)) return "";
+      bool filter = false;
+      if (!parse_babycam(value, ip, low_res, mute, gain, rows, filter)) return "";
       std::string id = "babycam.";
       for (const char* c = ip; *c; ++c) id += *c == '.' ? '_' : *c;
       if (low_res) id += "_l";
       if (rows) id += "_r" + std::to_string(static_cast<unsigned>(rows));
       if (mute) id += "_m";
       if (gain != kBabycamGain) id += "_g" + std::to_string(static_cast<unsigned>(gain));
+      if (filter) id += "_f";
       return id;
     }
     default:

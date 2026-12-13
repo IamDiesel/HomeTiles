@@ -16,6 +16,7 @@
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_audio.h"
 #include "src/types/camera/camera_entries.h"
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_talk.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/voice_filter.h"
 #endif
 
 WebAdminServer webAdminServer;
@@ -361,6 +362,17 @@ bool WebAdminServer::start() {
       if (!mic_capture::get(&samples, &count, &rate)) {
         this->server.send(409, "text/plain", "no recording");
         return;
+      }
+      // ?filter=1: the recording through the talk path's voice filter, in place.
+      if (this->server.arg("filter") == "1") {
+        VoiceFilter voice(static_cast<float>(rate));
+        int16_t* writable = const_cast<int16_t*>(samples);
+        for (size_t i = 0; i < count; ++i) {
+          float value = voice.process(static_cast<float>(writable[i]));
+          if (value > 32767.0f) value = 32767.0f;
+          if (value < -32768.0f) value = -32768.0f;
+          writable[i] = static_cast<int16_t>(value);
+        }
       }
       const size_t data_bytes = count * sizeof(int16_t);
       uint8_t header[mic_capture::kWavHeaderBytes];

@@ -1056,6 +1056,7 @@ struct Strings {
   const char* camera_babycam_res_smallest;
   const char* camera_babycam_res_query;
   const char* camera_babycam_res_failed;
+  const char* camera_babycam_filter;
 };
 
 // Locale-specific display rules and short runtime strings shared by

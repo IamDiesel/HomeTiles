@@ -24308,7 +24308,7 @@ function maybeFillTitleFromMedia(tab) {
     const parts = address.split('.');
     if (parts.length !== 4 || parts.some(part => !/^[0-9]{1,3}$/.test(part) || Number(part) > 255)) return null;
     if (options.some(option => option !== 'lowres' && option !== 'mute' && !/^gain(1|2|4|8|16)$/.test(option) &&
-        !/^res[0-9]{3,4}$/.test(option))) return null;
+        !/^res[0-9]{3,4}$/.test(option) && option !== 'filter')) return null;
     // The rows wanted while shown (kBabycamRowsMin..Max), 0 without; never with ",lowres".
     const wanted = options.filter(option => option.startsWith('res')).map(option => Number(option.slice(3)));
     const rows = wanted.length ? wanted[wanted.length - 1] : 0;
@@ -24316,12 +24316,12 @@ function maybeFillTitleFromMedia(tab) {
     // The microphone's gain when talking, 4 unless given (kBabycamGain).
     const gains = options.filter(option => option.startsWith('gain')).map(option => Number(option.slice(4)));
     return { ip: parts.map(Number).join('.'), lowRes: options.includes('lowres'), mute: options.includes('mute'),
-      gain: gains.length ? gains[gains.length - 1] : 4, rows };
+      gain: gains.length ? gains[gains.length - 1] : 4, rows, filter: options.includes('filter') };
   }
 
-  function cameraBabycamValue(ip, lowRes, mute, gain, rows) {
+  function cameraBabycamValue(ip, lowRes, mute, gain, rows, filter) {
     return String(ip || '').trim() + (Number(rows) >= 100 ? ',res' + Number(rows) : lowRes ? ',lowres' : '') + (mute ? ',mute' : '') +
-      ([1, 2, 8, 16].includes(Number(gain)) ? ',gain' + Number(gain) : '');
+      ([1, 2, 8, 16].includes(Number(gain)) ? ',gain' + Number(gain) : '') + (filter ? ',filter' : '');
   }
 
   // The resolutions the panel last got from the camera at an address
@@ -24384,7 +24384,7 @@ function maybeFillTitleFromMedia(tab) {
     if (kind === 'b') {
       const camera = cameraBabycam(text);
       return camera ? 'babycam.' + camera.ip.replaceAll('.', '_') + (camera.rows ? '_r' + camera.rows : camera.lowRes ? '_l' : '') +
-        (camera.mute ? '_m' : '') + (camera.gain !== 4 ? '_g' + camera.gain : '') : '';
+        (camera.mute ? '_m' : '') + (camera.gain !== 4 ? '_g' + camera.gain : '') + (camera.filter ? '_f' : '') : '';
     }
     if (kind === 'h') return /^(camera|image)\.[a-z0-9_]+$/.test(text) ? text : '';
     if (kind === 'w') return cameraHttpsAddress(text) ? 'camera.ht_cam_' + cameraHex(cameraFnv1a(text)) : '';
@@ -24420,6 +24420,7 @@ function maybeFillTitleFromMedia(tab) {
         const camera = cameraBabycam(value);
         row.lowRes = camera.lowRes;
         row.mute = camera.mute;
+        row.filter = camera.filter;
         row.gain = camera.gain;
         row.rows = camera.rows;
       }
@@ -24549,7 +24550,7 @@ function maybeFillTitleFromMedia(tab) {
       // The camera's address, and what applies while its picture is shown.
       const camera = cameraBabycam(row.value);
       const check = (key, attribute, on) => '<label class="camera-entry-check"><input type="checkbox" id="' + id + '_' + key + '" ' +
-        attribute + (on ? ' checked' : '') + '><span>' + escapeHtml(cameraText('babycamSound')) +
+        attribute + (on ? ' checked' : '') + '><span>' + escapeHtml(cameraText(key === 'filter' ? 'babycamFilter' : 'babycamSound')) +
         '</span></label>';
       field = '<div>' + fieldLabel(cameraText('babycamAddress'), id + '_ip') + '<input type="text" inputmode="decimal" id="' + id +
         '_ip" data-camera-ip placeholder="192.168.0.10" spellcheck="false" autocomplete="off" value="' +
@@ -24560,7 +24561,8 @@ function maybeFillTitleFromMedia(tab) {
         '<button type="button" class="btn" id="' + id + '_res_query" data-camera-res-query>' +
         escapeHtml(cameraText('babycamResQuery')) + '</button></div>' +
         '<div class="camera-entry-fail" id="' + id + '_res_fail" hidden>' + escapeHtml(cameraText('babycamResFailed')) + '</div></div>' +
-        '<div class="camera-entry-checks">' + check('sound', 'data-camera-option', !row.mute) + '</div>' +
+        '<div class="camera-entry-checks">' + check('sound', 'data-camera-option', !row.mute) +
+        check('filter', 'data-camera-option', !!row.filter) + '</div>' +
         '<div><label for="' + id + '_gain">' + escapeHtml(cameraText('babycamTalkVolume')) + '</label><select id="' + id +
         '_gain" data-camera-option>' + [1, 2, 4, 8, 16].map(gain => '<option value="' + gain + '"' +
           (Number(row.gain || 4) === gain ? ' selected' : '') + '>' + gain + ' x</option>').join('') + '</select></div>';
@@ -24933,9 +24935,10 @@ function maybeFillTitleFromMedia(tab) {
       row.lowRes = res === 1;
       row.rows = res >= 100 ? res : 0;
       row.mute = !document.getElementById(tab + '_camera_entry_sound')?.checked;
+      row.filter = !!document.getElementById(tab + '_camera_entry_filter')?.checked;
       const ip = document.getElementById(tab + '_camera_entry_ip')?.value || '';
       row.gain = Number(document.getElementById(tab + '_camera_entry_gain')?.value) || 4;
-      row.value = cameraBabycamValue(ip, row.lowRes, row.mute, row.gain, row.rows);
+      row.value = cameraBabycamValue(ip, row.lowRes, row.mute, row.gain, row.rows, row.filter);
       if (target.matches('[data-camera-ip]')) cameraBabycamLoadSizes(tab, false);
       const camera = cameraBabycam(row.value);
       row.name = cameraText('babycam');
