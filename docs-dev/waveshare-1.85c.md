@@ -174,6 +174,13 @@ goes through the Bridge or needs a change in Home Assistant.
 - Picture: `map_view.*` fits all known positions (zoom out as far as needed),
   draws zones as discs and trackers as coloured markers, and the attribution.
   The popup goes through `camera_stream` (`map://<entity id>`).
+- Popup and full screen draw translucent buttons into the picture: an arrow
+  at each edge (a shift of 30 % of the picture) and a zoom button that goes
+  through three steps, the fitted view and one and two levels closer; back at
+  the fitted view the shift is gone. `map_view::tap` takes the taps
+  (`camera_popup.cpp`, `map_took_tap`); a tap beside the buttons opens or
+  leaves full screen as before. Debug: `/api/debug/map?tap=<fx>,<fy>`,
+  `map.bmp` with `&controls`.
 - The tile server sees the panel's address and the area shown.
 - Debug: `/api/debug/map` (state), `?set=<entity>,<lat>,<lon>[,<radius>]` (a
   position without Home Assistant), `/api/debug/map.bmp?e=<map entity>&w=&h=`

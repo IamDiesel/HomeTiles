@@ -1,6 +1,7 @@
 #include "src/devices/device_select.h"
 #if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_talk.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/map_view.h"
 #endif
 #include "src/ui/shared/ui_surface_style.h"
 #include "src/ui/popups/popup_surface.h"
@@ -1259,9 +1260,31 @@ static void menu_button_event_cb(lv_event_t* event) {
   else open_menu(ctx);
 }
 
+// A tap on a map's own buttons (map_view.h: arrows, zoom) is the map's; the
+// picture fills `target`.
+static bool map_took_tap(lv_event_t* event) {
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+  if (!g_camera_popup || !is_map_entity(g_camera_popup->entity_id.c_str())) return false;
+  lv_obj_t* target = static_cast<lv_obj_t*>(lv_event_get_current_target(event));
+  lv_indev_t* indev = lv_indev_active();
+  if (!target || !indev) return false;
+  lv_point_t point;
+  lv_indev_get_point(indev, &point);
+  lv_area_t area;
+  lv_obj_get_coords(target, &area);
+  const int32_t w = lv_area_get_width(&area), h = lv_area_get_height(&area);
+  if (w <= 0 || h <= 0) return false;
+  return map_view::tap(static_cast<float>(point.x - area.x1) / w, static_cast<float>(point.y - area.y1) / h);
+#else
+  (void)event;
+  return false;
+#endif
+}
+
 static void video_event_cb(lv_event_t* event) {
   const ui_theme::SurfaceScope popup_scope = popup_surface::scope();
   if (lv_event_get_code(event) != LV_EVENT_CLICKED) return;
+  if (map_took_tap(event)) return;
   if (g_camera_popup && g_camera_popup->visible && !g_camera_popup->full && !g_camera_popup->menu_open &&
       camera_stream_is_active()) {
     g_camera_popup->full_request = kFullEnter;
@@ -1304,6 +1327,7 @@ static void play_event_cb(lv_event_t* event) {
 static void full_touch_event_cb(lv_event_t* event) {
   const ui_theme::SurfaceScope popup_scope = popup_surface::scope();
   if (lv_event_get_code(event) != LV_EVENT_CLICKED) return;
+  if (g_camera_popup && g_camera_popup->full && map_took_tap(event)) return;
   if (g_camera_popup && g_camera_popup->full) {
     g_camera_popup->full_request = g_camera_popup->close_on_leave ? kFullClose : kFullLeave;
     g_camera_popup->switch_started_ms = millis();

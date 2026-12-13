@@ -1988,18 +1988,20 @@ static void run_map_task() {
     w = h = kMapPanelSide < g_frame_h ? kMapPanelSide : g_frame_h;
     if (w > g_frame_w) w = h = g_frame_w;
   }
+  map_view::begin_view();
   const uint32_t started_ms = millis();
   uint32_t drawn_version = 0;
   uint32_t drawn_ms = 0;
   bool shown = false;
   while (!g_stop_requested) {
     const uint32_t now = millis();
-    const uint32_t version = map_service::version();
+    // Tiles that arrived and taps on the map's buttons both draw it again.
+    const uint32_t version = map_service::version() + map_view::view_version();
     if (!drawn_ms || version != drawn_version || now - drawn_ms >= kMapRedrawMs) {
       const int8_t index = acquire_write_buffer();
       if (index >= 0) {
         const uint32_t render_started_ms = millis();
-        const map_view::Drawn drawn = map_view::render(spec, g_pixels[index], w, h, frame_stride());
+        const map_view::Drawn drawn = map_view::render(spec, g_pixels[index], w, h, frame_stride(), true);
         drawn_version = version;
         drawn_ms = now ? now : 1;
         if (drawn == map_view::kNothing) {
@@ -2027,7 +2029,7 @@ static void run_map_task() {
         }
       }
     }
-    vTaskDelay(pdMS_TO_TICKS(120));
+    vTaskDelay(pdMS_TO_TICKS(40));
   }
   finish_camera_task(-1, nullptr);
 }

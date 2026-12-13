@@ -73,15 +73,17 @@ constexpr Glyph kGlyphs[] = {
 };
 constexpr char kAttribution[] = "(c) OpenStreetMap";
 
-void attribution(const Canvas& canvas) {
+// In the corner; `centred` at the bottom's middle, which a round panel shows.
+void attribution(const Canvas& canvas, bool centred) {
   const int letters = static_cast<int>(sizeof(kAttribution) - 1);
   const int text_w = letters * 6 - 1;
   const int box_w = text_w + 6, box_h = 11;
   if (canvas.w < box_w || canvas.h < box_h * 3) return;
-  const int left = canvas.w - box_w, top = canvas.h - box_h;
-  for (int y = top; y < canvas.h; ++y) {
+  const int left = centred ? (canvas.w - box_w) / 2 : canvas.w - box_w;
+  const int top = centred ? canvas.h - box_h - 3 : canvas.h - box_h;
+  for (int y = top; y < top + box_h; ++y) {
     uint16_t* row = canvas.pixels + static_cast<size_t>(y) * canvas.stride;
-    for (int x = left; x < canvas.w; ++x) row[x] = blend(row[x], kWhite, 190);
+    for (int x = left; x < left + box_w; ++x) row[x] = blend(row[x], kWhite, 190);
   }
   int x = left + 3;
   for (int i = 0; i < letters; ++i, x += 6) {
@@ -105,7 +107,112 @@ inline double worldY(double lat) {
   return (1.0 - log(tan(radians) + 1.0 / cos(radians)) / M_PI) / 2.0 * map_service::kTilePx;
 }
 
+// The view of the picture with controls, changed by taps (loop task) and
+// read by render() (camera task).
+constexpr uint8_t kZoomSteps = 3;
+constexpr uint32_t kViewKeptMs = 4000;
+portMUX_TYPE g_view_lock = portMUX_INITIALIZER_UNLOCKED;
+struct View {
+  uint8_t step = 0;          // zoom levels closer than the fitted view
+  double pan_x = 0, pan_y = 0;  // the shift, in world pixels at zoom 0
+};
+View g_view;
+uint32_t g_view_version = 1;
+// The last picture with controls: what a tap refers to.
+int g_shown_w = 0, g_shown_h = 0;
+double g_shown_scale = 0;
+uint32_t g_shown_ms = 0;
+
+enum Button : uint8_t { kLeft, kRight, kUp, kDown, kZoom, kButtons };
+struct Spot {
+  float x, y, radius;
+};
+
+// Where the buttons are in a w x h picture: the arrows at the middle of each
+// edge, where a round panel shows them too, the zoom button at the lower right
+// inside the circle.
+Spot spot(Button button, int w, int h) {
+  const float radius = (w < h ? w : h) * 0.075f;
+  const float inset = radius + (w < h ? w : h) * 0.035f;
+  switch (button) {
+    case kLeft: return {inset, h / 2.0f, radius};
+    case kRight: return {w - inset, h / 2.0f, radius};
+    case kUp: return {w / 2.0f, inset, radius};
+    case kDown: return {w / 2.0f, h - inset - 12, radius};
+    default: return {w * 0.72f, h * 0.72f, radius * 1.15f};
+  }
+}
+
+// A filled triangle pointing along (dx, dy), or the plus/minus of the zoom
+// button, in ink on a translucent white disc.
+void button(const Canvas& canvas, Button which, const Spot& at, bool minus) {
+  disc(canvas, at.x, at.y, at.radius + 1.5f, at.radius - 0.5f, kInk, 70);
+  disc(canvas, at.x, at.y, at.radius, 0, kWhite, 75);
+  const float size = at.radius * 0.5f;
+  const int x0 = static_cast<int>(at.x - size - 1), x1 = static_cast<int>(at.x + size + 1);
+  const int y0 = static_cast<int>(at.y - size - 1), y1 = static_cast<int>(at.y + size + 1);
+  for (int y = y0 < 0 ? 0 : y0; y <= y1 && y < canvas.h; ++y) {
+    uint16_t* row = canvas.pixels + static_cast<size_t>(y) * canvas.stride;
+    for (int x = x0 < 0 ? 0 : x0; x <= x1 && x < canvas.w; ++x) {
+      const float dx = (x + 0.5f - at.x) / size, dy = (y + 0.5f - at.y) / size;  // -1..1
+      bool ink = false;
+      if (which == kZoom) {
+        const float bar = 0.22f;
+        ink = (fabsf(dy) <= bar && fabsf(dx) <= 1) || (!minus && fabsf(dx) <= bar && fabsf(dy) <= 1);
+      } else {
+        // Along: -0.7 at the base to 0.7 at the tip; across narrows to the tip.
+        const float along = which == kLeft ? -dx : which == kRight ? dx : which == kUp ? -dy : dy;
+        const float across = which == kLeft || which == kRight ? dy : dx;
+        ink = along >= -0.6f && along <= 0.7f && fabsf(across) <= (0.7f - along) * 0.77f;
+      }
+      if (ink) row[x] = blend(row[x], kInk, 185);
+    }
+  }
+}
+
 }  // namespace
+
+void begin_view() {
+  portENTER_CRITICAL(&g_view_lock);
+  if (millis() - g_shown_ms > kViewKeptMs) g_view = View();
+  ++g_view_version;
+  portEXIT_CRITICAL(&g_view_lock);
+}
+
+uint32_t view_version() { return g_view_version; }
+
+bool tap(float fx, float fy) {
+  portENTER_CRITICAL(&g_view_lock);
+  const int w = g_shown_w, h = g_shown_h;
+  const double scale = g_shown_scale;
+  const bool fresh = millis() - g_shown_ms <= kViewKeptMs;
+  portEXIT_CRITICAL(&g_view_lock);
+  if (!fresh || w <= 0 || h <= 0 || scale <= 0) return false;
+  const float x = fx * w, y = fy * h;
+  for (uint8_t i = 0; i < kButtons; ++i) {
+    const Spot at = spot(static_cast<Button>(i), w, h);
+    // A finger is wider than the button.
+    const float reach = at.radius * 1.7f;
+    if ((x - at.x) * (x - at.x) + (y - at.y) * (y - at.y) > reach * reach) continue;
+    const double step_x = w * 0.3 / scale, step_y = h * 0.3 / scale;
+    portENTER_CRITICAL(&g_view_lock);
+    switch (static_cast<Button>(i)) {
+      case kLeft: g_view.pan_x -= step_x; break;
+      case kRight: g_view.pan_x += step_x; break;
+      case kUp: g_view.pan_y -= step_y; break;
+      case kDown: g_view.pan_y += step_y; break;
+      default:
+        // Back at the fitted view the shift goes too.
+        g_view.step = static_cast<uint8_t>((g_view.step + 1) % kZoomSteps);
+        if (!g_view.step) g_view.pan_x = g_view.pan_y = 0;
+        break;
+    }
+    ++g_view_version;
+    portEXIT_CRITICAL(&g_view_lock);
+    return true;
+  }
+  return false;
+}
 
 bool parse(const char* entity, Spec& spec) {
   spec = Spec();
@@ -121,7 +228,7 @@ bool parse(const char* entity, Spec& spec) {
   return spec.count > 0;
 }
 
-Drawn render(const Spec& spec, uint16_t* pixels, uint16_t w, uint16_t h, uint16_t stride) {
+Drawn render(const Spec& spec, uint16_t* pixels, uint16_t w, uint16_t h, uint16_t stride, bool controls) {
   if (!pixels || !w || !h || stride < w) return kNothing;
   const Canvas canvas = {pixels, w, h, stride};
   map_service::Position positions[kMaxEntities];
@@ -148,9 +255,20 @@ Drawn render(const Spec& spec, uint16_t* pixels, uint16_t w, uint16_t h, uint16_
   int zoom = spec.zoom > map_service::kMaxZoom ? map_service::kMaxZoom : spec.zoom;
   const double room_x = w * 0.64, room_y = h * 0.64;
   while (zoom > kMinZoom && ((max_x - min_x) * (1 << zoom) > room_x || (max_y - min_y) * (1 << zoom) > room_y)) --zoom;
+  View view;
+  if (controls) {
+    portENTER_CRITICAL(&g_view_lock);
+    view = g_view;
+    portEXIT_CRITICAL(&g_view_lock);
+    zoom += view.step;
+    if (zoom > map_service::kMaxZoom) zoom = map_service::kMaxZoom;
+  }
   const double scale = static_cast<double>(1UL << zoom);
-  const int64_t left = static_cast<int64_t>(llround((min_x + max_x) / 2 * scale - w / 2.0));
-  const int64_t top = static_cast<int64_t>(llround((min_y + max_y) / 2 * scale - h / 2.0));
+  double centre_y = (min_y + max_y) / 2 + view.pan_y;
+  if (centre_y < 0) centre_y = 0;
+  if (centre_y > map_service::kTilePx) centre_y = map_service::kTilePx;
+  const int64_t left = static_cast<int64_t>(llround(((min_x + max_x) / 2 + view.pan_x) * scale - w / 2.0));
+  const int64_t top = static_cast<int64_t>(llround(centre_y * scale - h / 2.0));
   const int64_t world = static_cast<int64_t>(map_service::kTilePx) << zoom;
 
   bool complete = true;
@@ -206,7 +324,19 @@ Drawn render(const Spec& spec, uint16_t* pixels, uint16_t w, uint16_t h, uint16_
     disc(canvas, cx, cy, marker + 2, 0, kWhite, 255);
     disc(canvas, cx, cy, marker, 0, color, 255);
   }
-  attribution(canvas);
+  attribution(canvas, controls);
+  if (controls) {
+    for (uint8_t i = 0; i < kButtons; ++i) {
+      // The zoom button shows what its tap does: closer, or back from the closest.
+      button(canvas, static_cast<Button>(i), spot(static_cast<Button>(i), w, h), view.step + 1 >= kZoomSteps);
+    }
+    portENTER_CRITICAL(&g_view_lock);
+    g_shown_w = w;
+    g_shown_h = h;
+    g_shown_scale = scale;
+    g_shown_ms = millis();
+    portEXIT_CRITICAL(&g_view_lock);
+  }
   return complete ? kComplete : kPartly;
 }
 

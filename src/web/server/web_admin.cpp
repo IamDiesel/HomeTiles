@@ -393,11 +393,17 @@ bool WebAdminServer::start() {
         const int fields = sscanf(set.c_str(), "%79[^,],%lf,%lf,%lf", entity, &lat, &lon, &radius);
         if (fields >= 3) map_service::inject(entity, lat, lon, static_cast<float>(radius));
       }
+      // ?tap=<fx>,<fy> (0..1 across the picture): a tap on the map's buttons.
+      if (this->server.hasArg("tap")) {
+        float fx = 0, fy = 0;
+        if (sscanf(this->server.arg("tap").c_str(), "%f,%f", &fx, &fy) == 2) map_view::tap(fx, fy);
+      }
       char state[420];
       map_service::describe(state, sizeof(state));
       this->server.send(200, "application/json", state);
     }));
-    // Map debug: the picture of ?e=<map entity id> at ?w= x ?h= as a BMP.
+    // Map debug: the picture of ?e=<map entity id> at ?w= x ?h= as a BMP,
+    // with &controls as the popup shows it.
     server.on("/api/debug/map.bmp", HTTP_GET, guarded([this]() {
       map_view::Spec spec;
       int w = this->server.arg("w").toInt(), h = this->server.arg("h").toInt();
@@ -417,7 +423,7 @@ bool WebAdminServer::start() {
         return;
       }
       const map_view::Drawn drawn = map_view::render(spec, pixels, static_cast<uint16_t>(w), static_cast<uint16_t>(h),
-                                                     static_cast<uint16_t>(w));
+                                                     static_cast<uint16_t>(w), this->server.hasArg("controls"));
       uint8_t header[54] = {'B', 'M'};
       const uint32_t data_bytes = static_cast<uint32_t>(row_bytes) * h;
       const auto put32 = [&](size_t at, uint32_t value) {

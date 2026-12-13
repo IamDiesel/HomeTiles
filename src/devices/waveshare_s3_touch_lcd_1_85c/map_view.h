@@ -34,6 +34,21 @@ enum Drawn : uint8_t { kNothing = 0, kPartly = 1, kComplete = 2 };
 // kNothing without any position (an empty picture), kPartly while tiles are
 // missing, kComplete with all of it. What is missing is asked for;
 // map_service::version() goes up when it arrives.
-Drawn render(const Spec& spec, uint16_t* pixels, uint16_t w, uint16_t h, uint16_t stride);
+//
+// With `controls` (the popup and full screen) the picture follows the view
+// below and carries its buttons: an arrow at each edge and the zoom button.
+Drawn render(const Spec& spec, uint16_t* pixels, uint16_t w, uint16_t h, uint16_t stride, bool controls = false);
+
+// The view of the picture with controls (user 2026-12-13): three zoom steps,
+// the fitted one first and two closer, and a shift by the arrows.
+//
+// A popup that opens starts from the fitted view again; the change between
+// popup and full screen keeps the view.
+void begin_view();
+// A tap at (fx, fy), each 0..1 across the last picture with controls: true
+// when it hit a button (the view changed), false when it is anyone's tap.
+bool tap(float fx, float fy);
+// Goes up with every change of the view.
+uint32_t view_version();
 
 }  // namespace map_view
