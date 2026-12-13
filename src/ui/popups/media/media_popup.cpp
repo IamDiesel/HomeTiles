@@ -1291,6 +1291,11 @@ static void build_player(MediaPopupContext* ctx, bool centered) {
   // stays over the open menu.
   ctx->menu_button = round_button(ctx->root, c, ml::kButton, "dots-horizontal", c.control_icon, nullptr);
   lv_obj_set_pos(ctx->menu_button, W - L - ml::kButton, ml::kVolumeTop);
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+  // The round 1.85-inch panel shows this card at 60 %: a larger touch area,
+  // like the close button's (popup_layout.h).
+  lv_obj_set_ext_click_area(ctx->menu_button, 24);
+#endif
   lv_obj_add_event_cb(ctx->menu_button, on_media_command, LV_EVENT_CLICKED,
                       reinterpret_cast<void*>(static_cast<intptr_t>(MediaAction::Menu)));
 }

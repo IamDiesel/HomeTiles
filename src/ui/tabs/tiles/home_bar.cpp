@@ -7,6 +7,8 @@
 
 #include "src/core/config/config_manager.h"
 #include "src/core/i18n/i18n.h"
+#include "src/core/power/battery_state.h"
+#include "src/devices/device_select.h"
 #include "src/fonts/ui_fonts.h"
 #include "src/tiles/config/grid_layout.h"
 #include "src/tiles/config/tile_config.h"
@@ -59,7 +61,65 @@ void refresh_time(bool force) {
   }
 }
 
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+// The battery before the time (user 2026-12-13, the round 1.85-inch panel
+// has a cell): a drawn outline with its level, red at 15 % and below, hidden
+// without a cell. One per built bar, kept current by the time's timer.
+constexpr size_t kMaxBatteries = 12;
+constexpr int kBatteryW = 44;
+constexpr int kBatteryH = 24;
+constexpr int kBatteryLine = 3;
+constexpr int kBatteryGap = 2;
+constexpr int kBatteryNub = 4;
+constexpr int kBatteryLowPct = 15;
+constexpr uint32_t kBatteryLow = 0xE53935;
+lv_obj_t* g_batteries[kMaxBatteries] = {};
+int g_battery_pct = -2;
+
+int battery_percent() {
+  if (!batteryStateSupportsMeasurement() || batteryStateIsBatteryMissing()) return -1;
+  return batteryStateHasDisplayPercent() ? static_cast<int>(batteryStateDisplayPercent()) : -1;
+}
+
+void show_battery(lv_obj_t* battery, int pct) {
+  if (pct < 0) {
+    lv_obj_add_flag(battery, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  lv_obj_remove_flag(battery, LV_OBJ_FLAG_HIDDEN);
+  const uint32_t color = pct <= kBatteryLowPct ? kBatteryLow : ui_theme::text();
+  const int room = kBatteryW - kBatteryNub - 2 * (kBatteryLine + kBatteryGap);
+  int level = room * (pct > 100 ? 100 : pct) / 100;
+  if (level < 3) level = 3;
+  lv_obj_t* fill = lv_obj_get_child(battery, 1);
+  if (!fill) return;
+  lv_obj_set_width(fill, level);
+  lv_obj_set_style_bg_color(fill, lv_color_hex(color), 0);
+}
+
+void refresh_battery(bool force) {
+  const int pct = battery_percent();
+  if (!force && pct == g_battery_pct) return;
+  g_battery_pct = pct;
+  for (lv_obj_t* battery : g_batteries) {
+    if (battery) show_battery(battery, pct);
+  }
+}
+
+void forget_battery(lv_event_t* event) {
+  lv_obj_t* battery = static_cast<lv_obj_t*>(lv_event_get_target(event));
+  for (lv_obj_t*& slot : g_batteries) {
+    if (slot == battery) slot = nullptr;
+  }
+}
+
+void time_tick(lv_timer_t*) {
+  refresh_time(false);
+  refresh_battery(false);
+}
+#else
 void time_tick(lv_timer_t*) { refresh_time(false); }
+#endif
 
 void forget_time_label(lv_event_t* event) {
   lv_obj_t* label = static_cast<lv_obj_t*>(lv_event_get_target(event));
@@ -419,6 +479,43 @@ bool is_bar(const lv_obj_t* obj) { return obj && lv_obj_get_user_data(const_cast
 
 static int add_live_dots(lv_obj_t* bar, int right, int center_y);
 
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+// The battery ending at `right`; returns its left edge.
+static int add_battery(lv_obj_t* bar, int right, int center_y) {
+  lv_obj_t* battery = plain(bar);
+  lv_obj_set_pos(battery, right - kBatteryW, center_y - kBatteryH / 2);
+  lv_obj_set_size(battery, kBatteryW, kBatteryH);
+  const uint32_t color = ui_theme::text();
+  lv_obj_t* body = plain(battery);
+  lv_obj_set_pos(body, 0, 0);
+  lv_obj_set_size(body, kBatteryW - kBatteryNub, kBatteryH);
+  lv_obj_set_style_radius(body, 5, 0);
+  lv_obj_set_style_border_width(body, kBatteryLine, 0);
+  lv_obj_set_style_border_color(body, lv_color_hex(color), 0);
+  lv_obj_set_style_border_opa(body, LV_OPA_COVER, 0);
+  lv_obj_t* fill = plain(battery);
+  lv_obj_set_pos(fill, kBatteryLine + kBatteryGap, kBatteryLine + kBatteryGap);
+  lv_obj_set_size(fill, 3, kBatteryH - 2 * (kBatteryLine + kBatteryGap));
+  lv_obj_set_style_radius(fill, 1, 0);
+  lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, 0);
+  lv_obj_t* nub = plain(battery);
+  lv_obj_set_pos(nub, kBatteryW - kBatteryNub, kBatteryH / 2 - 5);
+  lv_obj_set_size(nub, kBatteryNub, 10);
+  lv_obj_set_style_bg_color(nub, lv_color_hex(color), 0);
+  lv_obj_set_style_bg_opa(nub, LV_OPA_COVER, 0);
+  for (lv_obj_t*& slot : g_batteries) {
+    if (slot) continue;
+    slot = battery;
+    lv_obj_add_event_cb(battery, forget_battery, LV_EVENT_DELETE, nullptr);
+    break;
+  }
+  if (g_battery_pct == -2) g_battery_pct = battery_percent();
+  show_battery(battery, g_battery_pct);
+  if (!g_time_timer) g_time_timer = lv_timer_create(time_tick, 5000, nullptr);
+  return right - kBatteryW;
+}
+#endif
+
 void build(lv_obj_t* grid, uint16_t folder_id) {
   if (!grid || !grid_layout::head_bar()) return;
   const bool home = folder_id == 0;  // the root folder (TileConfig)
@@ -448,11 +545,16 @@ void build(lv_obj_t* grid, uint16_t folder_id) {
   const int time_end = config.head_clock ? time_left : time_left + g.time_w;
   const int dots_left = add_live_dots(bar, config.head_clock ? time_left - popup_layout::scale(20) : time_end, g.center_y);
   const bool dots = dots_left != (config.head_clock ? time_left - popup_layout::scale(20) : time_end);
-  const int pile_right = dots ? dots_left - popup_layout::scale(24)
-                              : config.head_clock ? time_left - popup_layout::scale(16) : time_end;
+  int pile_right = dots ? dots_left - popup_layout::scale(24)
+                        : config.head_clock ? time_left - popup_layout::scale(16) : time_end;
   // The narrowest pile ends the name's room.
   const int pile_min = head_stack::width(0);
-  const int status_left = dots ? dots_left : time_end;
+  int status_left = dots ? dots_left : time_end;
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+  // The battery before the time, inside the status card's touch area.
+  status_left = add_battery(bar, pile_right, g.center_y);
+  pile_right = status_left - popup_layout::scale(16);
+#endif
 
   // The right side (user 2026-12-07, mockup
   // build/design-mockups/notifications/interactive.html): the time and the
