@@ -838,6 +838,14 @@ static const Strings kStringsDe = {
     "Weitere Knöpfe",
     "Knopf",
     "Kein Knopf",
+    "BabyCam",
+    "BabyCams",
+    "BabyCam hinzufügen",
+    "Neue BabyCam",
+    "IP-Adresse",
+    "Auflösung umstellen",
+    "Ton",
+    "Sprech-Lautstärke",
 };
 
 static const Strings kStringsEn = {
@@ -1671,6 +1679,14 @@ static const Strings kStringsEn = {
     "More buttons",
     "Button",
     "No button",
+    "BabyCam",
+    "BabyCams",
+    "Add BabyCam",
+    "New BabyCam",
+    "IP address",
+    "Switch resolution",
+    "Sound",
+    "Talk volume",
 };
 
 static const Strings kStringsFr = {
@@ -2504,6 +2520,14 @@ static const Strings kStringsFr = {
     "Plus de boutons",
     "Bouton",
     "Aucun bouton",
+    "BabyCam",
+    "BabyCams",
+    "Ajouter une BabyCam",
+    "Nouvelle BabyCam",
+    "Adresse IP",
+    "Changer la résolution",
+    "Son",
+    "Volume de la voix",
 };
 
 static const LocaleProfile kLocaleDe = {
@@ -3755,6 +3779,14 @@ static const Strings kStringsPl = {
     "Więcej przycisków",
     "Przycisk",
     "Bez przycisku",
+    "BabyCam",
+    "BabyCams",
+    "Dodaj BabyCam",
+    "Nowa BabyCam",
+    "Adres IP",
+    "Przełącz rozdzielczość",
+    "Dźwięk",
+    "Głośność mowy",
 };
 
 static const Strings kStringsCs = {
@@ -4558,6 +4590,14 @@ static const Strings kStringsCs = {
     "Další tlačítka",
     "Tlačítko",
     "Bez tlačítka",
+    "BabyCam",
+    "BabyCams",
+    "Přidat BabyCam",
+    "Nová BabyCam",
+    "IP adresa",
+    "Přepnout rozlišení",
+    "Zvuk",
+    "Hlasitost mluvení",
 };
 
 static const Strings kStringsEs = {
@@ -5361,6 +5401,14 @@ static const Strings kStringsEs = {
     "Más botones",
     "Botón",
     "Sin botón",
+    "BabyCam",
+    "BabyCams",
+    "Añadir BabyCam",
+    "Nueva BabyCam",
+    "Dirección IP",
+    "Cambiar resolución",
+    "Sonido",
+    "Volumen de voz",
 };
 
 static const Strings kStringsSk = {
@@ -6164,6 +6212,14 @@ static const Strings kStringsSk = {
     "Ďalšie tlačidlá",
     "Tlačidlo",
     "Bez tlačidla",
+    "BabyCam",
+    "BabyCams",
+    "Pridať BabyCam",
+    "Nová BabyCam",
+    "IP adresa",
+    "Prepnúť rozlíšenie",
+    "Zvuk",
+    "Hlasitosť hovoru",
 };
 
 static const Strings kStringsRu = {
@@ -6996,6 +7052,14 @@ static const Strings kStringsRu = {
     "Ещё кнопки",
     "Кнопка",
     "Без кнопки",
+    "BabyCam",
+    "BabyCams",
+    "Добавить BabyCam",
+    "Новая BabyCam",
+    "IP-адрес",
+    "Менять разрешение",
+    "Звук",
+    "Громкость речи",
 };
 
 static const LocaleProfile kLocalePl = {
@@ -8379,6 +8443,14 @@ static const Strings kStringsIt = {
     "Altri pulsanti",
     "Pulsante",
     "Nessun pulsante",
+    "BabyCam",
+    "BabyCams",
+    "Aggiungi BabyCam",
+    "Nuova BabyCam",
+    "Indirizzo IP",
+    "Cambia risoluzione",
+    "Audio",
+    "Volume voce",
 };
 
 static const LocaleProfile kLocaleIt = {

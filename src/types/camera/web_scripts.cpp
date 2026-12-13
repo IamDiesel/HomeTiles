@@ -64,6 +64,14 @@ void append_camera_scripts(String& html) {
   add_text("noPictureFound", tr.camera_no_picture_found);
   add_text("showsLast", tr.camera_tile_shows_last);
   add_text("siteBlocked", tr.camera_site_blocked);
+  add_text("listBabycams", tr.camera_list_babycams);
+  add_text("addBabycam", tr.camera_add_babycam);
+  add_text("newBabycam", tr.camera_new_babycam);
+  add_text("babycam", tr.camera_source_babycam);
+  add_text("babycamAddress", tr.camera_babycam_address);
+  add_text("babycamLowRes", tr.camera_babycam_low_res);
+  add_text("babycamSound", tr.camera_babycam_sound);
+  add_text("babycamTalkVolume", tr.camera_babycam_talk_volume);
   add_text("remove", tr.camera_remove);
   add_text("title", tr.admin_title);
   add_text("auto", tr.tile_title_auto);

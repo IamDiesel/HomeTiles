@@ -11,6 +11,12 @@
 #include "src/video/local_camera/local_camera.h"
 #include "src/core/firmware/firmware_version.h"
 #include "src/video/camera_stream.h"
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/mic_capture.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_audio.h"
+#include "src/types/camera/camera_entries.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_talk.h"
+#endif
 
 WebAdminServer webAdminServer;
 
@@ -297,6 +303,69 @@ bool WebAdminServer::start() {
       this->server.send(200, "application/json",
                         String("{\"active\":") + (active ? "true" : "false") +
                             ",\"seconds\":" + String(seconds) + "}");
+    }));
+#endif
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+    // Microphone test recording (?seconds= 1-10, ?rate= default 44100);
+    // without ?start=1 only the state of the last one.
+    server.on("/api/debug/mic-test", HTTP_GET, guarded([this]() {
+      bool started = false;
+      if (this->server.hasArg("start")) {
+        long seconds = this->server.hasArg("seconds") ? this->server.arg("seconds").toInt() : 5;
+        long rate = this->server.hasArg("rate") ? this->server.arg("rate").toInt() : 44100;
+        started = mic_capture::start(static_cast<uint32_t>(rate), static_cast<uint32_t>(seconds < 1 ? 1 : seconds));
+      }
+      char state[256];
+      mic_capture::describe(state, sizeof(state));
+      this->server.send(200, "application/json",
+                        String("{\"started\":") + (started ? "true" : "false") + ",\"state\":" + state + "}");
+    }));
+    // BabyCam push-to-talk: state; ?ip= stores the camera's address
+    // (empty clears it).
+    server.on("/api/debug/babycam", HTTP_GET, guarded([this]() {
+      bool stored = true;
+      if (this->server.hasArg("ip")) stored = babycam_talk::setCameraIp(this->server.arg("ip").c_str());
+      // ?lowres=1/0: the camera is set to its smallest resolution while shown.
+      // ?entity=<value>: the entity id a BabyCam entry of that value gets.
+      if (this->server.hasArg("entity")) {
+        this->server.send(200, "text/plain",
+                          camera_entries::entity_of(camera_entries::kBabycam, this->server.arg("entity").c_str()).c_str());
+        return;
+      }
+      if (this->server.hasArg("sound")) babycam_audio::setEnabled(this->server.arg("sound") == "1");
+      if (this->server.hasArg("lowres")) babycam_talk::setLowResEnabled(this->server.arg("lowres") == "1");
+      // ?view=1 opens the camera popup with the direct stream, ?view=0 closes it.
+      if (this->server.arg("view") == "full") babycam_talk::requestFullView();
+      else if (this->server.hasArg("view")) babycam_talk::requestView(this->server.arg("view") != "0");
+      char state[420];
+      babycam_talk::describe(state, sizeof(state));
+      this->server.send(stored ? 200 : 400, "application/json", state);
+    }));
+    server.on("/api/debug/mic-test.wav", HTTP_GET, guarded([this]() {
+      const int16_t* samples = nullptr;
+      size_t count = 0;
+      uint32_t rate = 0;
+      if (!mic_capture::get(&samples, &count, &rate)) {
+        this->server.send(409, "text/plain", "no recording");
+        return;
+      }
+      const size_t data_bytes = count * sizeof(int16_t);
+      uint8_t header[mic_capture::kWavHeaderBytes];
+      mic_capture::wavHeader(header, static_cast<uint32_t>(data_bytes), rate);
+      this->server.sendHeader("Connection", "close");
+      this->server.setContentLength(sizeof(header) + data_bytes);
+      this->server.send(200, "audio/wav", "");
+      this->server.sendContent(reinterpret_cast<const char*>(header), sizeof(header));
+      WebSendPacer pacer;
+      const char* data = reinterpret_cast<const char*>(samples);
+      constexpr size_t kPiece = 4096;
+      for (size_t offset = 0; offset < data_bytes; offset += kPiece) {
+        const size_t length = data_bytes - offset < kPiece ? data_bytes - offset : kPiece;
+        this->server.sendContent(data + offset, length);
+        delay(2);
+        yield();
+        pacer.wait(offset + length);
+      }
     }));
 #endif
     server.on("/api/screensaver/wallpaper", HTTP_GET,

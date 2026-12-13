@@ -1,3 +1,7 @@
+#include "src/devices/device_select.h"
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_talk.h"
+#endif
 #include "src/ui/shared/ui_surface_style.h"
 #include "src/ui/popups/popup_surface.h"
 #include "src/ui/popups/popup_shell.h"
@@ -169,6 +173,9 @@ struct CameraPopupContext {
   // The shown entry's button (#178): a scene, script or button, between the
   // time bar and the menu button.
   lv_obj_t* action_button = nullptr;
+  // Hold to talk to a camera the panel reaches itself (a BabyCam app).
+  lv_obj_t* talk_button = nullptr;
+  lv_obj_t* talk_label = nullptr;
   lv_obj_t* action_label = nullptr;
   lv_obj_t* action_text = nullptr;  // its own title: the button is a pill
   // The history the Bridge told: the times, oldest first, and the shown one.
@@ -257,6 +264,44 @@ struct KeptPicture {
   std::vector<uint32_t> times;
 };
 std::vector<KeptPicture> g_kept_pictures;
+
+// ---- A camera the panel reads itself (a BabyCam app, user 2026-12-13) --------
+// Its entity id starts with "babycam."; nothing of it goes to the Bridge: the
+// stream starts at once from the camera's address.
+static bool is_direct_entity(const char* entity) {
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+  return entity && strncmp(entity, "babycam.", 8) == 0;
+#else
+  (void)entity;
+  return false;
+#endif
+}
+
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+void open_direct_stream(bool full);  // below start_camera_stream()
+#else
+void open_direct_stream(bool) {}
+#endif
+
+static void camera_command(const char* entity, const char* command, uint8_t fps = 0) {
+  if (is_direct_entity(entity)) {
+    if (strcmp(command, "open") == 0) open_direct_stream(false);
+    return;
+  }
+  mqttPublishCameraCommand(entity, command, fps);
+}
+
+static void camera_full_screen_open(const char* entity, uint8_t fps, uint16_t width, uint16_t height, uint16_t turn) {
+  if (is_direct_entity(entity)) {
+    open_direct_stream(true);
+    return;
+  }
+  mqttPublishCameraFullScreenOpen(entity, fps, width, height, turn);
+}
+
+static void camera_frame_command(const char* entity, uint32_t when) {
+  if (!is_direct_entity(entity)) mqttPublishCameraFrame(entity, when);
+}
 
 static const i18n::Strings& camera_text() {
   return i18n::strings(configManager.getConfig().language);
@@ -435,6 +480,7 @@ static void show_bar(CameraPopupContext* ctx) {
     set_shown(obj, shown);
   }
   set_shown(ctx->menu_button, many);
+  if (ctx->talk_button) set_shown(ctx->talk_button, !shown && is_direct_entity(ctx->entity_id.c_str()));
   // The entry's button left of the menu button (user 2026-12-11: between the
   // time bar and "...", the bar a little shorter).
   // With its own title it is a pill with the icon and the title, growing with
@@ -581,7 +627,7 @@ static void process_time_bar(CameraPopupContext* ctx) {
   ctx->frame_dirty = false;
   ctx->frame_sent_ms = now;
   const bool newest = ctx->shown_frame + 1 >= ctx->frame_count;
-  mqttPublishCameraFrame(ctx->entity_id.c_str(), newest ? 0 : ctx->frame_times[ctx->shown_frame]);
+  camera_frame_command(ctx->entity_id.c_str(), newest ? 0 : ctx->frame_times[ctx->shown_frame]);
 }
 
 // ---- The last picture, shown at once at the next opening ----------------------
@@ -638,7 +684,8 @@ static void hide_kept_picture(CameraPopupContext* ctx, bool redraw = true) {
 // open small and grow (user 2026-11-06).
 static void default_frame_size(CameraPopupContext* ctx) {
   ctx->frame_w = kVideoFrameWidth;
-  ctx->frame_h = is_radar(ctx) ? camera_geometry::kBoxHeight : kVideoHeight;
+  // A direct camera sends its own shape (often 4:3): the whole box.
+  ctx->frame_h = is_radar(ctx) || is_direct_entity(ctx->entity_id.c_str()) ? camera_geometry::kBoxHeight : kVideoHeight;
 }
 
 // An entity's last picture over the black until the stream's first frame; its size
@@ -692,7 +739,7 @@ static void open_popup_stream(CameraPopupContext* ctx) {
   ctx->waiting_for_bridge = true;
   ctx->bridge_response_deadline_ms = millis() + kBridgeResponseTimeoutMs;
   ctx->requested_fps = camera_geometry::kFps;
-  mqttPublishCameraCommand(ctx->entity_id.c_str(), "open", ctx->requested_fps);
+  camera_command(ctx->entity_id.c_str(), "open", ctx->requested_fps);
 }
 
 #if defined(DEVICE_ESP32_S3_RGB_480)
@@ -726,7 +773,7 @@ static void enter_soft_full_screen() {
                 static_cast<unsigned>(camera_geometry::kSoftFullWidth),
                 static_cast<unsigned>(camera_geometry::kSoftFullHeight),
                 camera_geometry::kFullFit);
-  mqttPublishCameraFullScreenOpen(ctx->entity_id.c_str(), camera_geometry::kFps,
+  camera_full_screen_open(ctx->entity_id.c_str(), camera_geometry::kFps,
                                   camera_geometry::kSoftFullWidth,
                                   camera_geometry::kSoftFullHeight, 0);
 }
@@ -862,7 +909,7 @@ static void enter_full_screen() {
   Serial.printf("[Camera] Full screen: %ux%u frames turned %u clockwise\n",
                 static_cast<unsigned>(width), static_cast<unsigned>(height),
                 static_cast<unsigned>(turn));
-  mqttPublishCameraFullScreenOpen(ctx->entity_id.c_str(), camera_geometry::kFps,
+  camera_full_screen_open(ctx->entity_id.c_str(), camera_geometry::kFps,
                                   width, height, turn);
 }
 
@@ -902,7 +949,7 @@ static void close_camera_popup() {
   camera_stream_stop();
 
   if (entity_id.length()) {
-    mqttPublishCameraCommand(entity_id.c_str(), "close");
+    camera_command(entity_id.c_str(), "close");
   }
   if (shell_shown) {
     hide_popup_shell(g_camera_popup->card);
@@ -1040,7 +1087,7 @@ static void open_entry(CameraPopupContext* ctx, size_t index) {
   camera_stream_keep_jpeg(false);
   ctx->keeping = false;
   take_kept_jpeg(ctx);
-  if (ctx->entity_id.length()) mqttPublishCameraCommand(ctx->entity_id.c_str(), "close");
+  if (ctx->entity_id.length()) camera_command(ctx->entity_id.c_str(), "close");
   lv_image_set_src(ctx->image, nullptr);
   lv_obj_add_flag(ctx->image, LV_OBJ_FLAG_HIDDEN);
   ctx->pending_url = String();
@@ -1154,7 +1201,8 @@ static void open_menu(CameraPopupContext* ctx) {
   lv_obj_set_style_bg_color(ctx->menu_box, lv_color_hex(ctx->surface_color), 0);
   const auto& text = camera_text();
   const char kind = ctx->entries.empty() ? camera_entries::kHomeAssistant : ctx->entries[0].kind;
-  lv_label_set_text(ctx->menu_title, kind == camera_entries::kWebcam           ? text.camera_source_webcam
+  lv_label_set_text(ctx->menu_title, kind == camera_entries::kBabycam          ? text.camera_source_babycam
+                                     : kind == camera_entries::kWebcam         ? text.camera_source_webcam
                                      : kind == camera_entries::kHomeAssistant ? text.screensaver_picture_entity
                                                                               : text.camera_place);
   lv_obj_set_style_text_color(ctx->menu_title, lv_color_hex(ui_theme::text()), 0);
@@ -1281,6 +1329,15 @@ lv_obj_t* plain_part(lv_obj_t* parent) {
   return obj;
 }
 
+constexpr uint32_t kTalkingColor = 0xE53935;
+
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+static void talk_event_cb(lv_event_t* event) {
+  if (lv_event_get_code(event) == LV_EVENT_PRESSED) babycam_talk::start();
+  else babycam_talk::stop();
+}
+#endif
+
 static lv_obj_t* control_button(lv_obj_t* parent, const char* icon, lv_obj_t** label_out) {
   lv_obj_t* button = plain_part(parent);
   lv_obj_add_flag(button, LV_OBJ_FLAG_CLICKABLE);
@@ -1376,6 +1433,17 @@ static void build_controls(CameraPopupContext* ctx) {
   lv_obj_set_pos(ctx->menu_button, popup_layout::kCardWidth - ml::kEdge - ml::kButton, kButtonTop);
   lv_obj_add_event_cb(ctx->menu_button, menu_button_event_cb, LV_EVENT_CLICKED, ctx);
   lv_obj_add_flag(ctx->menu_button, LV_OBJ_FLAG_HIDDEN);
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+  // In the middle of the bottom row (user 2026-12-13; a direct camera has
+  // no history bar there): held, the panel's
+  // microphone goes to the camera; red while it does (user 2026-12-13).
+  ctx->talk_button = control_button(ctx->root, "microphone", &ctx->talk_label);
+  lv_obj_set_pos(ctx->talk_button, (popup_layout::kCardWidth - ml::kButton) / 2, kButtonTop);
+  for (lv_event_code_t code : {LV_EVENT_PRESSED, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST}) {
+    lv_obj_add_event_cb(ctx->talk_button, talk_event_cb, code, ctx);
+  }
+  lv_obj_add_flag(ctx->talk_button, LV_OBJ_FLAG_HIDDEN);
+#endif
   // Placed by show_bar; under the menu's shield and box like the menu button.
   ctx->action_button = control_button(ctx->root, "gesture-tap-button", &ctx->action_label);
   ctx->action_text = lv_label_create(ctx->action_button);
@@ -1418,6 +1486,15 @@ static void style_controls(CameraPopupContext* ctx, uint32_t icon_color) {
   lv_obj_set_style_bg_opa(ctx->play_button, raised_opa, LV_PART_MAIN | LV_STATE_PRESSED);
   popup_nav_style::no_press_filter(ctx->play_button, LV_PART_MAIN | LV_STATE_PRESSED);
   lv_obj_set_style_text_color(ctx->play_label, lv_color_hex(ui_theme::icon()), 0);
+  if (ctx->talk_button) {
+    lv_obj_set_style_bg_color(ctx->talk_button, control, 0);
+    lv_obj_set_style_bg_opa(ctx->talk_button, control_opa, 0);
+    lv_obj_set_style_bg_color(ctx->talk_button, lv_color_hex(kTalkingColor), LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(ctx->talk_button, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
+    popup_nav_style::no_press_filter(ctx->talk_button, LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_text_color(ctx->talk_label, lv_color_hex(ui_theme::icon()), 0);
+    lv_obj_set_style_text_color(ctx->talk_label, lv_color_white(), LV_PART_MAIN | LV_STATE_PRESSED);
+  }
   // The menu button and the entry's round button: a circle only while
   // pressed. The entry's pill rests in the control fill (show_bar) and
   // presses one step above it like Play.
@@ -1598,6 +1675,21 @@ static void start_camera_stream(const String& url, bool full) {
   }
 }
 
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+namespace {
+void open_direct_stream(bool full) {
+  CameraPopupContext* ctx = g_camera_popup;
+  if (!ctx || !ctx->visible) return;
+  ctx->waiting_for_bridge = false;
+  ctx->bridge_response_deadline_ms = 0;
+  ctx->live_kind = true;
+  camera_popup_set_status(camera_text().camera_connecting, false);
+  babycam_talk::useEntity(ctx->entity_id.c_str());
+  start_camera_stream(String("babycam://") + babycam_talk::cameraIp(), full);
+}
+}  // namespace
+#endif
+
 void preload_camera_popup() {
   const ui_theme::SurfaceScope popup_scope = popup_surface::theme_scope();
   if (!g_camera_popup) g_camera_popup = create_popup();
@@ -1614,7 +1706,7 @@ static void finish_camera_popup_open(const CameraPopupInit& init) {
   }
   g_camera_popup->bridge_response_deadline_ms = millis() + kBridgeResponseTimeoutMs;
   g_camera_popup->requested_fps = camera_geometry::kFps;
-  mqttPublishCameraCommand(init.entity_id.c_str(), "open",
+  camera_command(init.entity_id.c_str(), "open",
                            g_camera_popup->requested_fps);
 }
 
@@ -1785,7 +1877,7 @@ static void reopen_view(CameraPopupContext* ctx) {
   if (ctx->full) {
     ctx->waiting_for_bridge = true;
     ctx->bridge_response_deadline_ms = millis() + kFullScreenResponseTimeoutMs;
-    mqttPublishCameraFullScreenOpen(ctx->entity_id.c_str(), camera_geometry::kFps,
+    camera_full_screen_open(ctx->entity_id.c_str(), camera_geometry::kFps,
                                     ctx->full_width, ctx->full_height, ctx->full_turn);
   } else {
     open_popup_stream(ctx);
@@ -2080,7 +2172,7 @@ void camera_popup_handle_mqtt_status(const char* payload) {
       g_camera_popup->waiting_for_bridge = true;
       g_camera_popup->bridge_response_deadline_ms =
           millis() + kBridgeResponseTimeoutMs;
-      mqttPublishCameraCommand(g_camera_popup->entity_id.c_str(), "open",
+      camera_command(g_camera_popup->entity_id.c_str(), "open",
                                g_camera_popup->requested_fps);
       return;
     }

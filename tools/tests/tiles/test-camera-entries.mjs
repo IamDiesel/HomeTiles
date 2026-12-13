@@ -29,6 +29,20 @@ const CASES = [
   ['w', 'http://example.org/a.jpg'],
   ['w', 'https://exa mple.org/a.jpg'],
   ['w', 'https://' + 'x'.repeat(400)],
+  // A BabyCam app's camera: its address, then its options.
+  ['b', '192.168.2.124'],
+  ['b', '192.168.2.124,lowres'],
+  ['b', '192.168.2.124,mute'],
+  ['b', '192.168.2.124,lowres,mute'],
+  ['b', '010.0.0.7'],
+  ['b', '192.168.2.256'],
+  ['b', '192.168.2'],
+  ['b', '192.168.2.124,loud'],
+  ['b', '192.168.2.124,gain8'],
+  ['b', '192.168.2.124,lowres,mute,gain16'],
+  ['b', '192.168.2.124,gain4'],
+  ['b', '192.168.2.124,gain3'],
+  ['b', 'camera.x'],
   ['q', 'camera.x'],
 ];
 
@@ -136,7 +150,7 @@ if (lines) {
   // ---- The Web Admin's copy builds the same ids ----
   const context = {TextEncoder, Number, String, Math, CAMERA_PLACE_KINDS: ['r', 'c'], CAMERA_MAX_ENTRIES: 8};
   vm.runInNewContext(['cameraFnv1a', 'cameraHex', 'cameraCoordinates', 'cameraHundredths', 'cameraHttpsAddress',
-    'cameraEntryEntity', 'cameraEntryField', 'cameraParseRecord', 'cameraValidRows', 'cameraRecordOf']
+    'cameraBabycam', 'cameraEntryEntity', 'cameraEntryField', 'cameraParseRecord', 'cameraValidRows', 'cameraRecordOf']
     .map(extractDeliveredFunction).join('\n'), context);
   CASES.forEach(([kind, value], index) => {
     assert.equal(context.cameraEntryEntity(kind, value), ids[index], `${kind} ${value}`);
@@ -217,16 +231,20 @@ assert.match(readRepoFile('src/types/camera/picture.h'), /constexpr uint8_t kLas
 assert.match(readRepoFile('src/types/camera/picture.cpp'), /tile->key\[0\] = '\\0';\s*tile->due = true;/,
   'The old picture stays until the new one arrives');
 
-// The field's texts in every language (the last two of the Strings schema).
+// The field's texts in every language (in the Strings schema before the eight
+// of the BabyCam source, which are its last).
 const i18n = readRepoFile('src/core/i18n/i18n.cpp');
 const languages = [...i18n.matchAll(/\{&kStrings(\w+), &kLocale\w+\}/g)].map(match => match[1]);
 assert.ok(languages.length >= 9);
 for (const lang of languages) {
   const start = i18n.indexOf(`static const Strings kStrings${lang} = {`);
   const table = i18n.slice(start, i18n.indexOf('\n};', start));
-  const texts = [...table.matchAll(/^\s*"((?:[^"\\]|\\.)*)",\s*$/gm)].map(match => match[1]).slice(-2);
-  assert.ok(texts.length === 2 && texts.every(text => text.length > 0) && texts[0] !== texts[1], `${lang}: button texts`);
+  const texts = [...table.matchAll(/^\s*"((?:[^"\\]|\\.)*)",\s*$/gm)].map(match => match[1]);
+  const buttons = texts.slice(-10, -8);
+  assert.ok(buttons.length === 2 && buttons.every(text => text.length > 0) && buttons[0] !== buttons[1], `${lang}: button texts`);
+  const babycam = texts.slice(-8);
+  assert.ok(babycam.every(text => text.length > 0) && babycam[0] === 'BabyCam' && new Set(babycam).size === 8, `${lang}: BabyCam texts`);
 }
-assert.match(readRepoFile('src/core/i18n/i18n.h'), /const char\* camera_action;\s*const char\* camera_action_none;\s*\};/);
+assert.match(readRepoFile('src/core/i18n/i18n.h'), /const char\* camera_action;\s*const char\* camera_action_none;\s*(?:\/\/[^\n]*\s*)*const char\* camera_source_babycam;[\s\S]*const char\* camera_babycam_talk_volume;\s*\};/);
 
 console.log('Camera entries: PASS');

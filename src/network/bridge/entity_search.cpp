@@ -145,7 +145,9 @@ void addEntityLines(entity_declaration::Declaration& declaration, const char* li
 // so that it exists; an entry's popup button like a Button tile's (#178).
 void addCameraEntries(entity_declaration::Declaration& declaration, const char* record) {
   for (const camera_entries::Entry& entry : camera_entries::parse(record)) {
-    declaration.add(listOfTile(TILE_CAMERA, entry.entity.c_str()), entry.entity.c_str());
+    if (!camera_entries::is_direct(entry)) {
+      declaration.add(listOfTile(TILE_CAMERA, entry.entity.c_str()), entry.entity.c_str());
+    }
     if (camera_entries::is_action_entity(entry.action)) {
       declaration.add(listOfTile(TILE_SCENE, entry.action.c_str()), entry.action.c_str());
     }

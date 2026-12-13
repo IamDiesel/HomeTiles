@@ -23,8 +23,8 @@ assert.match(stream, /JRESULT result = jd_prepare\(&decoder, soft_jpeg_input, g_
 // The popup's frames exactly its size; the full screen's the whole picture
 // without bars (Bridge fit "inside", b330: the bars were almost half of each
 // 480 x 480 frame), any size within the screen, its own size for LVGL.
-assert.match(stream, /const bool size_ok = g_full_mode\s*\? decoder\.width <= g_frame_w && decoder\.height <= g_frame_h\s*: decoder\.width == g_frame_w && decoder\.height == g_frame_h;/);
-assert.match(stream, /g_images\[index\]\.header\.w = decoder\.width;\s*g_images\[index\]\.header\.h = decoder\.height;\s*publish_write_buffer\(index\);/);
+assert.match(stream, /bool size_ok = g_full_mode\s*\? decoder\.width <= g_frame_w && decoder\.height <= g_frame_h\s*: decoder\.width == g_frame_w && decoder\.height == g_frame_h;/);
+assert.match(stream, /uint16_t out_w = decoder\.width;\s*uint16_t out_h = decoder\.height;[\s\S]*g_images\[index\]\.header\.w = out_w;\s*g_images\[index\]\.header\.h = out_h;\s*publish_write_buffer\(index\);/);
 assert.match(stream, /g_images\[i\]\.header\.cf = LV_COLOR_FORMAT_RGB565;/, 'native RGB565: LVGL copies the frames unconverted');
 assert.match(stream, /const bool full = CAMERA_STREAM_HW_JPEG && g_full_mode;/, 'software decoding decodes the full screen\'s frames in the task too');
 assert.match(stream, /lv_image_cache_drop\(&g_images\[ready\]\);\s*lv_image_header_cache_drop\(&g_images\[ready\]\);\s*lv_image_set_src\(image, &g_images\[ready\]\);\s*lv_obj_invalidate\(image\);/,
@@ -53,7 +53,7 @@ assert.ok(softEnter.indexOf('lv_image_set_src(ctx->image, nullptr);') < softEnte
   'LVGL lets go of the popup frame before the stream frees it');
 assert.match(softEnter, /ctx->full_width = camera_geometry::kSoftFullWidth;\s*ctx->full_height = camera_geometry::kSoftFullHeight;/,
   'the 480 x 480 answer of the Bridge is checked against the full screen (b325 refused it)');
-assert.match(softEnter, /mqttPublishCameraFullScreenOpen\(ctx->entity_id\.c_str\(\), camera_geometry::kFps,\s*camera_geometry::kSoftFullWidth,\s*camera_geometry::kSoftFullHeight, 0\);/);
+assert.match(softEnter, /camera_full_screen_open\(ctx->entity_id\.c_str\(\), camera_geometry::kFps,\s*camera_geometry::kSoftFullWidth,\s*camera_geometry::kSoftFullHeight, 0\);/);
 const softLeave = popup.slice(popup.indexOf('static void leave_soft_full_screen('), popup.indexOf('static void leave_full_screen('));
 assert.ok(softLeave.indexOf('lv_image_set_src(ctx->soft_full_image, nullptr);') < softLeave.indexOf('camera_stream_stop();'));
 assert.match(popup, /if \(g_camera_popup->full\) \{\s*camera_stream_process_ui\(g_camera_popup->soft_full_image, nullptr\);/);

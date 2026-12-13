@@ -131,7 +131,7 @@ const enter = body(popup, 'static void enter_full_screen(');
 const order = ['lv_image_set_src(ctx->image, nullptr);', 'lv_obj_add_flag(ctx->image, LV_OBJ_FLAG_HIDDEN);',
   'lv_obj_invalidate(lv_obj_get_parent(ctx->image));', 'lv_refr_now(display);',
   'lv_display_enable_invalidation(display, false);', 'Device::displayBeginFullFrames()',
-  'camera_stream_stop();', 'mqttPublishCameraFullScreenOpen('];
+  'camera_stream_stop();', 'camera_full_screen_open('];
 for (let i = 1; i < order.length; ++i) {
   assert.ok(enter.indexOf(order[i - 1]) < enter.indexOf(order[i]), `${order[i - 1]} before ${order[i]}`);
 }

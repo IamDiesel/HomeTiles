@@ -29,7 +29,7 @@ assert.match(mqtt, /fps \? fps : camera_geometry::kFps,\s*static_cast<unsigned>\
 // Every open starts at kFps again.
 assert.match(
   popup,
-  /requested_fps = camera_geometry::kFps;\s*mqttPublishCameraCommand\(init\.entity_id\.c_str\(\), "open",\s*g_camera_popup->requested_fps\);/,
+  /requested_fps = camera_geometry::kFps;\s*camera_command\(init\.entity_id\.c_str\(\), "open",\s*g_camera_popup->requested_fps\);/,
 );
 
 // Exactly one retry at the fallback rate, and only for the rate rejection.
@@ -42,7 +42,7 @@ assert.match(
   /strcmp\(error, "camera_invalid_stream_request"\) == 0 &&\s*g_camera_popup->requested_fps > camera_geometry::kFallbackFps/,
 );
 const retryIndex = errorBranch.indexOf('requested_fps = camera_geometry::kFallbackFps;');
-const publishIndex = errorBranch.indexOf('mqttPublishCameraCommand(g_camera_popup->entity_id.c_str(), "open",');
+const publishIndex = errorBranch.indexOf('camera_command(g_camera_popup->entity_id.c_str(), "open",');
 const errorStatusIndex = errorBranch.indexOf('camera_popup_set_status(localize_camera_error(error), true);');
 assert.ok(retryIndex > 0 && publishIndex > retryIndex, 'the retry must lower the rate before asking again');
 assert.ok(

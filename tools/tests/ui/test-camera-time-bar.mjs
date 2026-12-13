@@ -97,7 +97,7 @@ assert.doesNotMatch(stream, /kPixelBytes|kDecodedHeight/);
 assert.match(stream, /\[CameraStream\] No frame buffer %u of %u bytes: psram free=%uKB largest=%uKB/);
 assert.match(popup, /if \(!started && ctx->kept_dsc\) \{[\s\S]{0,160}hide_kept_picture\(ctx\);\s*started = camera_stream_start/);
 // No 16:9 step for the radar; while switching the previous picture stays.
-assert.match(popup, /ctx->frame_h = is_radar\(ctx\) \? camera_geometry::kBoxHeight : kVideoHeight;/);
+assert.match(popup, /ctx->frame_h = is_radar\(ctx\) \|\| is_direct_entity\(ctx->entity_id\.c_str\(\)\) \? camera_geometry::kBoxHeight : kVideoHeight;/);
 assert.match(popup, /if \(!show_kept_picture\(ctx, ctx->entity_id, true\)\) show_kept_picture\(ctx, previous, false\);/);
 
 // The bottom row: Play left, the bar from the Media popup's constants, the times
@@ -145,10 +145,10 @@ assert.match(popup, /constexpr size_t kMenuRowsShown = 5;/);
 assert.match(popup, /i == ctx->entry_index \? control_opa : LV_OPA_TRANSP/);
 assert.match(popup, /if \(g_camera_popup->menu_open\) \{\s*\} else/);
 assert.doesNotMatch(popup.slice(popup.indexOf('static void menu_row_event_cb'), popup.indexOf('static void menu_shield_event_cb')), /lv_obj_clean|lv_obj_delete/);
-assert.match(popup, /lv_label_set_text\(ctx->menu_title, kind == camera_entries::kWebcam\s*\? text\.camera_source_webcam/);
+assert.match(popup, /: kind == camera_entries::kWebcam\s*\? text\.camera_source_webcam/);
 // Switching: the other entity's stream, the old one closed, the tile told.
 const entry = popup.slice(popup.indexOf('static void open_entry'), popup.indexOf('static void menu_row_event_cb'));
-assert.match(entry, /mqttPublishCameraCommand\(ctx->entity_id\.c_str\(\), "close"\)/);
+assert.match(entry, /camera_command\(ctx->entity_id\.c_str\(\), "close"\)/);
 assert.match(entry, /camera_stream_stop\(\);/);
 assert.match(entry, /show_kept_picture\(ctx, ctx->entity_id, true\)/);
 assert.match(entry, /open_popup_stream\(ctx\);/);
@@ -166,7 +166,7 @@ assert.match(stream, /if \(g_keep_copied && now - g_keep_copied_ms < kKeepEveryM
 assert.match(popup, /uint32_t frame_times\[kMaxFrames\]/);
 assert.match(popup, /constexpr uint8_t kMaxFrames = 150;/);
 assert.doesNotMatch(popup, /frame_cache/);
-assert.match(popup, /mqttPublishCameraFrame\(ctx->entity_id\.c_str\(\), newest \? 0 : ctx->frame_times\[ctx->shown_frame\]\)/);
+assert.match(popup, /camera_frame_command\(ctx->entity_id\.c_str\(\), newest \? 0 : ctx->frame_times\[ctx->shown_frame\]\)/);
 assert.match(mqtt, /\\"command\\":\\"frame\\",\\"time\\":%lu/);
 // A long history comes as minutes after the first (camera_sources.py frames_payload).
 assert.match(popup, /doc\["frames_min"\]/);

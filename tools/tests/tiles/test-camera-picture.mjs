@@ -337,7 +337,7 @@ for (const text of ['"Transparenz von Kreis und Titel"', '"Circle and title tran
   assert.ok(strings.includes(text), text);
 }
 const html = readRepoFile('src/types/camera/web_html.cpp');
-assert.match(html, /append_switch_choice\(html, tab_id, "camera_source", tr\.media_source, sources, 3\);/);
+assert.match(html, /append_switch_choice\(html, tab_id, "camera_source", tr\.media_source, sources, source_count\);/);
 assert.match(html, /append_switch_choice\(html, tab_id, "camera_display", tr\.camera_show, shows, 2\);/);
 assert.match(html, /append_switch_choice\(html, tab_id, "camera_fit", tr\.screensaver_picture_fit, fits, 3\);/);
 assert.match(html, /_camera_transparency" min="0" max="100" step="5" value="0">/);

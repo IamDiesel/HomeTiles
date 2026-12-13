@@ -2,6 +2,7 @@
 
 #include "src/core/config/config_manager.h"
 #include "src/core/i18n/i18n.h"
+#include "src/devices/device_select.h"
 #include "src/types/switch/web_html.h"
 #include "src/web/server/web_admin_utils.h"
 
@@ -25,9 +26,18 @@ void append_camera_fields_html(String& html, const String& tab_id) {
   html += "<input type=\"hidden\" id=\"" + tab_id + "_camera_entity\"><input type=\"hidden\" id=\"" + tab_id +
           "_camera_entries\">\n";
   html += "              <div class=\"tile-place camera-tile-fields\" data-tile-place=\"head\">\n";
-  const SwitchChoice sources[] = {
-      {"h", tr.camera_source_ha}, {"r", tr.camera_source_radar}, {"w", tr.camera_source_webcam}};
-  append_switch_choice(html, tab_id, "camera_source", tr.media_source, sources, 3);
+  // "BabyCam" only where the panel can fetch a camera's picture itself and has
+  // a microphone to talk to it (video/camera_stream.cpp CAMERA_STREAM_BABYCAM).
+  const SwitchChoice sources[] = {{"h", tr.camera_source_ha},
+                                  {"r", tr.camera_source_radar},
+                                  {"w", tr.camera_source_webcam},
+                                  {"b", tr.camera_source_babycam}};
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+  const size_t source_count = 4;
+#else
+  const size_t source_count = 3;
+#endif
+  append_switch_choice(html, tab_id, "camera_source", tr.media_source, sources, source_count);
   html += "              <label class=\"switch-choice-label\" id=\"" + tab_id + "_camera_list_label\"></label>\n";
   html += "              <div class=\"camera-entries-wrap\" data-tab=\"" + tab_id + "\"><div class=\"camera-entries\" id=\"" +
           tab_id + "_camera_list\"></div><button type=\"button\" class=\"camera-entry-add\" id=\"" + tab_id +

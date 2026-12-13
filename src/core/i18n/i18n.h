@@ -1042,6 +1042,16 @@ struct Strings {
   // shows for it (a scene, script or button) and the picker's empty field.
   const char* camera_action;
   const char* camera_action_none;
+  // Camera tile source "BabyCam" (user 2026-12-13): a BabyCam app's camera in
+  // the local network, its address and options in the Web Admin.
+  const char* camera_source_babycam;
+  const char* camera_list_babycams;
+  const char* camera_add_babycam;
+  const char* camera_new_babycam;
+  const char* camera_babycam_address;
+  const char* camera_babycam_low_res;
+  const char* camera_babycam_sound;
+  const char* camera_babycam_talk_volume;
 };
 
 // Locale-specific display rules and short runtime strings shared by

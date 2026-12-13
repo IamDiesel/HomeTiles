@@ -41,9 +41,13 @@ constexpr int kTitlePad = 16;
 inline bool is_image(const String& entity) { return entity.startsWith("image."); }
 inline bool is_camera(const String& entity) { return entity.startsWith("camera."); }
 
+// A camera the panel reaches itself (camera_entries.h kBabycam): its tile
+// picture is fetched by the panel at the camera's interval.
+inline bool is_direct(const String& entity) { return entity.startsWith("babycam."); }
+
 inline bool wanted(const Tile& tile) {
   return tile.type == TILE_CAMERA && tile.sensor_display_mode == kShowPicture &&
-         (is_camera(tile.sensor_entity) || is_image(tile.sensor_entity));
+         (is_camera(tile.sensor_entity) || is_image(tile.sensor_entity) || is_direct(tile.sensor_entity));
 }
 
 inline uint8_t fit(const Tile& tile) {
@@ -64,7 +68,7 @@ inline uint8_t transparency(const Tile& tile) {
 // A tap opens the entity straight in full screen.
 inline bool tap_full_screen(const Tile& tile) {
   return tile.type == TILE_CAMERA && (tile.key_modifier & kTapFullScreen) &&
-         (is_camera(tile.sensor_entity) || is_image(tile.sensor_entity));
+         (is_camera(tile.sensor_entity) || is_image(tile.sensor_entity) || is_direct(tile.sensor_entity));
 }
 
 inline bool last_chosen(const Tile& tile) { return (tile.key_modifier & kLastChosen) != 0; }

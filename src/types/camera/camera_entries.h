@@ -12,6 +12,13 @@
 //   r  a radar place, value zone.x or geo:<lat>,<lon> from the search
 //   c  a radar place by own coordinates, value geo:<lat>,<lon>
 //   w  a webcam, value its https address (a picture or a page)
+//   b  a BabyCam app's camera in the local network (user 2026-12-13), value
+//      its IPv4 address, then ",lowres" (the camera is set to its smallest
+//      resolution while shown), ",mute" (without its sound) and ",gain<n>"
+//      (the microphone's gain when talking: 1, 2, 8 or 16; 4 unless given)
+//      where chosen.
+//      The panel fetches its picture and sound itself and talks to it; its
+//      entity id "babycam.<a>_<b>_<c>_<d>[_l][_m][_g<n>]" never goes to the Bridge.
 //
 // An empty own title takes <name>, an empty own icon the entity's. <button>
 // (#178, user 2026-12-11) is what the entry's button in the popup runs: what a
@@ -49,6 +56,7 @@ constexpr char kHomeAssistant = 'h';
 constexpr char kRadarPlace = 'r';
 constexpr char kRadarCoordinates = 'c';
 constexpr char kWebcam = 'w';
+constexpr char kBabycam = 'b';
 
 struct Entry {
   char kind = kHomeAssistant;
@@ -121,6 +129,80 @@ inline bool is_action_entity(const std::string& action) {
   return false;
 }
 
+// A BabyCam entry's value: the address in `ip` (16 bytes) and its options.
+constexpr uint8_t kBabycamGain = 4;
+
+inline bool babycam_gain(unsigned gain) { return gain == 1 || gain == 2 || gain == 4 || gain == 8 || gain == 16; }
+
+inline bool parse_babycam(const std::string& value, char* ip, bool& low_res, bool& mute, uint8_t& gain) {
+  low_res = mute = false;
+  gain = kBabycamGain;
+  size_t end = value.find(',');
+  const std::string address = value.substr(0, end);
+  unsigned parts[4] = {0, 0, 0, 0};
+  size_t part = 0, digits = 0;
+  for (char c : address) {
+    if (c == '.') {
+      if (!digits || ++part > 3) return false;
+      digits = 0;
+    } else if (c >= '0' && c <= '9') {
+      parts[part] = parts[part] * 10 + static_cast<unsigned>(c - '0');
+      if (++digits > 3 || parts[part] > 255) return false;
+    } else {
+      return false;
+    }
+  }
+  if (part != 3 || !digits) return false;
+  while (end != std::string::npos) {
+    const size_t next = value.find(',', end + 1);
+    const std::string option = value.substr(end + 1, next == std::string::npos ? std::string::npos : next - end - 1);
+    if (option == "lowres") low_res = true;
+    else if (option == "mute") mute = true;
+    else if (option.compare(0, 4, "gain") == 0 && option.size() > 4 && option.size() <= 6) {
+      unsigned number = 0;
+      for (size_t i = 4; i < option.size(); ++i) {
+        if (option[i] < '0' || option[i] > '9') return false;
+        number = number * 10 + static_cast<unsigned>(option[i] - '0');
+      }
+      if (!babycam_gain(number)) return false;
+      gain = static_cast<uint8_t>(number);
+    } else return false;
+    end = next;
+  }
+  if (ip) std::snprintf(ip, 16, "%u.%u.%u.%u", parts[0], parts[1], parts[2], parts[3]);
+  return true;
+}
+
+// The same from an entry's entity id (the popup knows only that).
+inline bool parse_babycam_entity(const char* entity, char* ip, bool& low_res, bool& mute, uint8_t& gain) {
+  low_res = mute = false;
+  gain = kBabycamGain;
+  if (!entity || std::strncmp(entity, "babycam.", 8) != 0) return false;
+  unsigned a = 0, b = 0, c = 0, d = 0;
+  int used = 0;
+  if (std::sscanf(entity + 8, "%3u_%3u_%3u_%3u%n", &a, &b, &c, &d, &used) != 4) return false;
+  if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+  const char* rest = entity + 8 + used;
+  if (std::strncmp(rest, "_l", 2) == 0) {
+    low_res = true;
+    rest += 2;
+  }
+  if (std::strncmp(rest, "_m", 2) == 0) {
+    mute = true;
+    rest += 2;
+  }
+  if (std::strncmp(rest, "_g", 2) == 0) {
+    unsigned number = 0;
+    int digits = 0;
+    if (std::sscanf(rest + 2, "%2u%n", &number, &digits) != 1 || !babycam_gain(number) || number == kBabycamGain) return false;
+    gain = static_cast<uint8_t>(number);
+    rest += 2 + digits;
+  }
+  if (*rest) return false;
+  if (ip) std::snprintf(ip, 16, "%u.%u.%u.%u", a, b, c, d);
+  return true;
+}
+
 // The entity id of an entry, "" when its value names nothing.
 inline std::string entity_of(char kind, const std::string& value) {
   char hash[16];
@@ -150,6 +232,18 @@ inline std::string entity_of(char kind, const std::string& value) {
       if (!https_address(value)) return "";
       std::snprintf(hash, sizeof(hash), "%08lx", static_cast<unsigned long>(fnv1a(value.c_str())));
       return "camera.ht_cam_" + std::string(hash);
+    case kBabycam: {
+      char ip[16];
+      bool low_res = false, mute = false;
+      uint8_t gain = kBabycamGain;
+      if (!parse_babycam(value, ip, low_res, mute, gain)) return "";
+      std::string id = "babycam.";
+      for (const char* c = ip; *c; ++c) id += *c == '.' ? '_' : *c;
+      if (low_res) id += "_l";
+      if (mute) id += "_m";
+      if (gain != kBabycamGain) id += "_g" + std::to_string(static_cast<unsigned>(gain));
+      return id;
+    }
     default:
       return "";
   }
@@ -238,7 +332,10 @@ inline size_t index_of(const std::vector<Entry>& entries, const char* entity) {
   return 0;
 }
 
-inline bool is_bridge_source(const Entry& entry) { return entry.kind != kHomeAssistant; }
+// What the panel reaches itself: nothing of it is declared to the Bridge.
+inline bool is_direct(const Entry& entry) { return entry.kind == kBabycam; }
+
+inline bool is_bridge_source(const Entry& entry) { return entry.kind != kHomeAssistant && !is_direct(entry); }
 
 inline void append_json_string(std::string& out, const std::string& text) {
   out += '"';

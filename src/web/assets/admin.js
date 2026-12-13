@@ -24093,13 +24093,13 @@ function maybeFillTitleFromMedia(tab) {
         icon: document.getElementById(tab + '_tile_icon')?.value || '', name, line: configured }];
     }
     const source = rows.length ? cameraSourceOfKind(rows[0].kind)
-      : ['r', 'w'].includes(data.camera_source) ? data.camera_source : 'h';
+      : ['r', 'w', 'b'].includes(data.camera_source) ? data.camera_source : 'h';
     editor.source = source;
-    editor.rows = { h: [], r: [], w: [] };
+    editor.rows = { h: [], r: [], w: [], b: [] };
     editor.rows[source] = rows;
     editor.open = -1;
     const shownAt = cameraValidRows(rows).findIndex(row => cameraEntryEntity(row.kind, row.value) === configured);
-    editor.shows = { h: 0, r: 0, w: 0 };
+    editor.shows = { h: 0, r: 0, w: 0, b: 0 };
     editor.shows[source] = options.shows === 'last' ? 'last' : Math.max(0, shownAt);
     const set = (field, value) => {
       const input = document.getElementById(tab + '_' + field);
@@ -24262,13 +24262,13 @@ function maybeFillTitleFromMedia(tab) {
 
   function cameraEditor(tab) {
     if (!cameraEditors.has(tab)) {
-      cameraEditors.set(tab, { source: 'h', rows: { h: [], r: [], w: [] }, shows: { h: 0, r: 0, w: 0 }, open: -1 });
+      cameraEditors.set(tab, { source: 'h', rows: { h: [], r: [], w: [], b: [] }, shows: { h: 0, r: 0, w: 0, b: 0 }, open: -1 });
     }
     return cameraEditors.get(tab);
   }
 
   function cameraSourceOfKind(kind) {
-    return CAMERA_PLACE_KINDS.includes(kind) ? 'r' : kind === 'w' ? 'w' : 'h';
+    return CAMERA_PLACE_KINDS.includes(kind) ? 'r' : kind === 'w' ? 'w' : kind === 'b' ? 'b' : 'h';
   }
 
   function cameraFnv1a(text) {
@@ -24301,9 +24301,32 @@ function maybeFillTitleFromMedia(tab) {
     return text.length > 8 && text.length <= 400 && text.startsWith('https://') && !/[\s"\\]/.test(text);
   }
 
+  // camera_entries::parse_babycam: a BabyCam app's camera, its IPv4 address and
+  // then ",lowres" and ",mute" where chosen; null when it names none.
+  function cameraBabycam(value) {
+    const [address, ...options] = String(value || '').split(',');
+    const parts = address.split('.');
+    if (parts.length !== 4 || parts.some(part => !/^[0-9]{1,3}$/.test(part) || Number(part) > 255)) return null;
+    if (options.some(option => option !== 'lowres' && option !== 'mute' && !/^gain(1|2|4|8|16)$/.test(option))) return null;
+    // The microphone's gain when talking, 4 unless given (kBabycamGain).
+    const gains = options.filter(option => option.startsWith('gain')).map(option => Number(option.slice(4)));
+    return { ip: parts.map(Number).join('.'), lowRes: options.includes('lowres'), mute: options.includes('mute'),
+      gain: gains.length ? gains[gains.length - 1] : 4 };
+  }
+
+  function cameraBabycamValue(ip, lowRes, mute, gain) {
+    return String(ip || '').trim() + (lowRes ? ',lowres' : '') + (mute ? ',mute' : '') +
+      ([1, 2, 8, 16].includes(Number(gain)) ? ',gain' + Number(gain) : '');
+  }
+
   // camera_entries::entity_of: the entity id of an entry, '' when it names nothing.
   function cameraEntryEntity(kind, value) {
     const text = String(value || '');
+    if (kind === 'b') {
+      const camera = cameraBabycam(text);
+      return camera ? 'babycam.' + camera.ip.replaceAll('.', '_') + (camera.lowRes ? '_l' : '') + (camera.mute ? '_m' : '') +
+        (camera.gain !== 4 ? '_g' + camera.gain : '') : '';
+    }
     if (kind === 'h') return /^(camera|image)\.[a-z0-9_]+$/.test(text) ? text : '';
     if (kind === 'w') return cameraHttpsAddress(text) ? 'camera.ht_cam_' + cameraHex(cameraFnv1a(text)) : '';
     if (kind === 'r' && text === 'zone.home') return 'camera.ht_radar_home';
@@ -24333,6 +24356,12 @@ function maybeFillTitleFromMedia(tab) {
         const place = cameraCoordinates(value);
         row.lat = String(place.lat);
         row.lon = String(place.lon);
+      }
+      if (kind === 'b') {
+        const camera = cameraBabycam(value);
+        row.lowRes = camera.lowRes;
+        row.mute = camera.mute;
+        row.gain = camera.gain;
       }
       rows.push(row);
     }
@@ -24410,6 +24439,7 @@ function maybeFillTitleFromMedia(tab) {
   function cameraRowAutoIcon(row) {
     if (CAMERA_PLACE_KINDS.includes(row.kind)) return 'map-marker';
     if (row.kind === 'w') return 'webcam';
+    if (row.kind === 'b') return 'baby-face-outline';
     const known = entityRemoteInfo.get(row.value)?.icon || normalizeMdiIconName(sensorMetaCache.icons?.[row.value] || '');
     return known || (String(row.value).startsWith('image.') ? 'image' : 'video');
   }
@@ -24424,7 +24454,8 @@ function maybeFillTitleFromMedia(tab) {
   // (types/camera/renderer.cpp camera_entry_icon).
   function cameraTileIcon(row) {
     if (row.icon) return row.icon;
-    return CAMERA_PLACE_KINDS.includes(row.kind) ? 'weather-pouring' : row.kind === 'w' ? 'webcam' : '';
+    return CAMERA_PLACE_KINDS.includes(row.kind) ? 'weather-pouring' : row.kind === 'w' ? 'webcam'
+      : row.kind === 'b' ? 'baby-face-outline' : '';
   }
 
   function cameraOwnCoordinatesEntry() {
@@ -24454,6 +24485,20 @@ function maybeFillTitleFromMedia(tab) {
       field = '<div>' + fieldLabel(cameraText('address'), id + '_url') + '<input type="url" id="' + id +
         '_url" data-camera-url placeholder="https://" spellcheck="false" autocomplete="off" value="' + escapeHtml(row.value) + '">' +
         '<div class="camera-entry-fail" id="' + id + '_fail" hidden>' + escapeHtml(cameraText('noPictureFound')) + '</div></div>';
+    } else if (editor.source === 'b') {
+      // The camera's address, and what applies while its picture is shown.
+      const camera = cameraBabycam(row.value);
+      const check = (key, attribute, on) => '<label class="camera-entry-check"><input type="checkbox" id="' + id + '_' + key + '" ' +
+        attribute + (on ? ' checked' : '') + '><span>' + escapeHtml(cameraText(key === 'low_res' ? 'babycamLowRes' : 'babycamSound')) +
+        '</span></label>';
+      field = '<div>' + fieldLabel(cameraText('babycamAddress'), id + '_ip') + '<input type="text" inputmode="decimal" id="' + id +
+        '_ip" data-camera-ip placeholder="192.168.0.10" spellcheck="false" autocomplete="off" value="' +
+        escapeHtml(camera ? camera.ip : String(row.value || '').split(',')[0]) + '"></div>' +
+        '<div class="camera-entry-checks">' + check('low_res', 'data-camera-option', !!row.lowRes) +
+        check('sound', 'data-camera-option', !row.mute) + '</div>' +
+        '<div><label for="' + id + '_gain">' + escapeHtml(cameraText('babycamTalkVolume')) + '</label><select id="' + id +
+        '_gain" data-camera-option>' + [1, 2, 4, 8, 16].map(gain => '<option value="' + gain + '"' +
+          (Number(row.gain || 4) === gain ? ' selected' : '') + '>' + gain + ' x</option>').join('') + '</select></div>';
     } else {
       const label = editor.source === 'r' ? cameraText('place') : cameraText('entity');
       const value = row.kind === 'c' ? CAMERA_OWN_COORDINATES : row.value;
@@ -24497,7 +24542,7 @@ function maybeFillTitleFromMedia(tab) {
   }
 
   function cameraEntryPlaceholder(editor) {
-    return editor.source === 'w' ? cameraText('newWebcam') : t('entityPickerChoose');
+    return editor.source === 'w' ? cameraText('newWebcam') : editor.source === 'b' ? cameraText('newBabycam') : t('entityPickerChoose');
   }
 
   function cameraEntryHtml(tab, editor, row, index) {
@@ -24526,10 +24571,12 @@ function maybeFillTitleFromMedia(tab) {
     const editor = cameraEditor(tab);
     const rows = editor.rows[editor.source];
     const label = document.getElementById(tab + '_camera_list_label');
-    if (label) label.textContent = cameraText(editor.source === 'r' ? 'listPlaces' : editor.source === 'w' ? 'listWebcams' : 'entity');
+    if (label) label.textContent = cameraText(editor.source === 'r' ? 'listPlaces' : editor.source === 'w' ? 'listWebcams'
+      : editor.source === 'b' ? 'listBabycams' : 'entity');
     const add = document.getElementById(tab + '_camera_add');
     if (add) {
-      add.textContent = cameraText(editor.source === 'r' ? 'addPlace' : editor.source === 'w' ? 'addWebcam' : 'addEntity');
+      add.textContent = cameraText(editor.source === 'r' ? 'addPlace' : editor.source === 'w' ? 'addWebcam'
+        : editor.source === 'b' ? 'addBabycam' : 'addEntity');
       add.classList.toggle('hidden', rows.length >= CAMERA_MAX_ENTRIES);
     }
     if (editor.open >= rows.length) editor.open = -1;
@@ -24588,7 +24635,7 @@ function maybeFillTitleFromMedia(tab) {
   // color follows a radar or a webcam unless another color was chosen.
   function cameraSourceChanged(tab) {
     const editor = cameraEditor(tab);
-    const source = ['r', 'w'].includes(document.getElementById(tab + '_camera_source')?.value)
+    const source = ['r', 'w', 'b'].includes(document.getElementById(tab + '_camera_source')?.value)
       ? document.getElementById(tab + '_camera_source').value : 'h';
     if (source === editor.source) return;
     editor.source = source;
@@ -24811,6 +24858,19 @@ function maybeFillTitleFromMedia(tab) {
         if (title) title.value = host;
       }
       cameraWatchSources(tab);
+    } else if (target.matches('[data-camera-ip]') || target.matches('[data-camera-option]')) {
+      row.lowRes = !!document.getElementById(tab + '_camera_entry_low_res')?.checked;
+      row.mute = !document.getElementById(tab + '_camera_entry_sound')?.checked;
+      const ip = document.getElementById(tab + '_camera_entry_ip')?.value || '';
+      row.gain = Number(document.getElementById(tab + '_camera_entry_gain')?.value) || 4;
+      row.value = cameraBabycamValue(ip, row.lowRes, row.mute, row.gain);
+      const camera = cameraBabycam(row.value);
+      row.name = cameraText('babycam');
+      row.line = camera ? camera.ip : '';
+      if (!row.title) {
+        const title = document.getElementById(tab + '_camera_entry_title');
+        if (title) title.value = row.name;
+      }
     } else if (target.id === tab + '_camera_entry_icon') {
       row.icon = target.value;
       const button = document.getElementById(tab + '_camera_entry_icon_button');

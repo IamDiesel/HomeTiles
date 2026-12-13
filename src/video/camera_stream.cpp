@@ -28,11 +28,23 @@
 #include <driver/jpeg_decode.h>
 #else
 #include <libs/tjpgd/tjpgd.h>
+
+#include "src/video/reduced_jpeg.h"
 // lvgl.h no longer exports the image caches' drop calls (LVGL 9.5+).
 #include <misc/cache/instance/lv_image_cache.h>
 #include <misc/cache/instance/lv_image_header_cache.h>
 #endif
 #include <WiFi.h>
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+// A BabyCam app's MJPEG stream straight from the camera (user 2026-12-13).
+#define CAMERA_STREAM_BABYCAM 1
+#include <lwip/sockets.h>
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_audio.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_fetch.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_talk.h"
+#else
+#define CAMERA_STREAM_BABYCAM 0
+#endif
 #include <fcntl.h>
 #include <lwip/netdb.h>
 #include <lwip/sockets.h>
@@ -166,6 +178,20 @@ jpeg_decoder_handle_t g_jpeg_decoder = nullptr;
 constexpr size_t kSoftWorkBytes = 4096;
 uint8_t* g_soft_work = nullptr;
 #endif
+
+// A direct camera (babycam://): its frames come in the camera's own size and
+// are reduced by 2^g_direct_shift into the frame buffer while decoding.
+bool g_direct = false;
+uint8_t g_direct_shift = 0;
+// A direct camera's picture in the full screen: what is cut off left and
+// above so that it fills the screen's height, and the factor (256 = 1) LVGL
+// enlarges a small one by.
+constexpr bool kFillFull = false;
+uint16_t g_crop_x = 0;
+uint16_t g_crop_y = 0;
+volatile uint16_t g_full_zoom = 256;
+uint16_t g_direct_out_w = 0;
+uint16_t g_direct_out_h = 0;
 
 // This stream's frame size: the popup's own or, in software, the full screen's.
 uint16_t g_frame_w = kWidth;
@@ -561,13 +587,27 @@ static int soft_jpeg_output(JDEC* decoder, void* bitmap, JRECT* rect) {
   if (!input || !input->pixels || !bitmap || !rect) return 0;
   const uint8_t* source = static_cast<const uint8_t*>(bitmap);
   const uint32_t block_w = static_cast<uint32_t>(rect->right) - rect->left + 1U;
-  const uint16_t right = rect->right < g_frame_w ? rect->right : static_cast<uint16_t>(g_frame_w - 1U);
-  for (uint16_t y = rect->top; y <= rect->bottom && y < g_frame_h; ++y) {
+  const int32_t crop_x = g_crop_x;
+  const int32_t crop_y = g_crop_y;
+  // Each source pixel fills factor x factor frame pixels (a small picture
+  // of a direct camera in the full screen).
+  const int32_t factor = g_full_zoom / 256;
+  for (int32_t y = rect->top; y <= rect->bottom; ++y) {
+    const int32_t out_y = (y - crop_y) * factor;
+    if (out_y < 0) continue;
+    if (out_y >= g_frame_h) break;
     const uint8_t* pixel = source + static_cast<size_t>(y - rect->top) * block_w * 3U;
-    uint16_t* row = input->pixels + static_cast<size_t>(y) * frame_stride();
-    for (uint16_t x = rect->left; x <= right; ++x, pixel += 3) {
-      row[x] = static_cast<uint16_t>(((pixel[2] >> 3) << 11) | ((pixel[1] >> 2) << 5) |
-                                     (pixel[0] >> 3));
+    uint16_t* row = input->pixels + static_cast<size_t>(out_y) * frame_stride();
+    for (int32_t x = rect->left; x <= rect->right; ++x, pixel += 3) {
+      const int32_t out_x = (x - crop_x) * factor;
+      if (out_x < 0) continue;
+      if (out_x >= g_frame_w) break;
+      const uint16_t color = static_cast<uint16_t>(((pixel[2] >> 3) << 11) | ((pixel[1] >> 2) << 5) |
+                                                   (pixel[0] >> 3));
+      for (int32_t i = 0; i < factor && out_x + i < g_frame_w; ++i) row[out_x + i] = color;
+    }
+    for (int32_t i = 1; i < factor && out_y + i < g_frame_h; ++i) {
+      memcpy(row + static_cast<size_t>(i) * frame_stride(), row, static_cast<size_t>(g_frame_w) * sizeof(uint16_t));
     }
   }
   return 1;
@@ -611,9 +651,45 @@ static bool decode_jpeg_frame(const uint8_t* jpeg, size_t jpeg_bytes) {
   // The popup's frames have exactly its size; the full screen's are the
   // whole picture without bars, any size within the screen (fit "inside",
   // Bridge b26: the bars were almost half of each 480 x 480 frame).
-  const bool size_ok = g_full_mode
-                           ? decoder.width <= g_frame_w && decoder.height <= g_frame_h
-                           : decoder.width == g_frame_w && decoder.height == g_frame_h;
+  bool size_ok = g_full_mode
+                     ? decoder.width <= g_frame_w && decoder.height <= g_frame_h
+                     : decoder.width == g_frame_w && decoder.height == g_frame_h;
+  uint16_t out_w = decoder.width;
+  uint16_t out_h = decoder.height;
+  g_crop_x = g_crop_y = 0;
+  g_full_zoom = 256;
+  if (result == JDR_OK && g_direct) {
+    // The smallest reduction that fits the frame buffer.
+    // The full screen is filled in its height, the sides cut off (user
+    // 2026-12-13: "im Vollbild koennte das Video groesser sein"); a picture
+    // of half the height or less is enlarged by LVGL.
+    uint8_t shift = 0;
+    // kFillFull off (user 2026-12-13: four times the pixels through LVGL and
+    // the panel's scaler cost the frame rate and the sound): the whole
+    // picture, as decoded.
+    const bool fill = kFillFull && g_full_mode;
+    while (shift < 3 && ((decoder.height >> shift) > g_frame_h ||
+                         (!fill && (decoder.width >> shift) > g_frame_w))) {
+      ++shift;
+    }
+    const uint16_t reduced_w = decoder.width >> shift;
+    const uint16_t reduced_h = decoder.height >> shift;
+    uint16_t zoom = 256;
+    while (fill && zoom < 1024 && static_cast<uint32_t>(reduced_h) * zoom * 2U / 256U <= g_frame_h) zoom *= 2;
+    // Enlarged while decoding (soft_jpeg_output): whole source pixels.
+    const uint16_t factor = zoom / 256U;
+    const uint16_t shown_w = static_cast<uint16_t>(g_frame_w / factor);
+    const uint16_t source_w = reduced_w < shown_w ? reduced_w : shown_w;
+    out_w = static_cast<uint16_t>(source_w * factor);
+    out_h = static_cast<uint16_t>(reduced_h * factor);
+    g_crop_x = static_cast<uint16_t>((reduced_w - source_w) / 2U);
+    g_crop_y = 0;
+    g_full_zoom = zoom;
+    size_ok = out_w >= 16 && out_h >= 16 && out_w <= g_frame_w && out_h <= g_frame_h;
+    g_direct_shift = shift;
+    g_direct_out_w = out_w;
+    g_direct_out_h = out_h;
+  }
   if (result == JDR_OK && !size_ok) {
     release_write_buffer(index);
     Serial.printf("[CameraStream] Invalid JPEG format: size=%ux%u, expected %ux%u\n",
@@ -622,7 +698,12 @@ static bool decode_jpeg_frame(const uint8_t* jpeg, size_t jpeg_bytes) {
     set_status(camera_text().camera_invalid_response, true);
     return false;
   }
-  if (result == JDR_OK) result = jd_decomp(&decoder, soft_jpeg_output, 0);
+  if (result == JDR_OK) {
+    // A direct camera's larger picture is rebuilt at the reduced size
+    // (reduced_jpeg.h); its rectangles are the reduced picture's.
+    result = g_direct && g_direct_shift ? reduced_jpeg::decomp(&decoder, soft_jpeg_output, g_direct_shift)
+                                        : jd_decomp(&decoder, soft_jpeg_output, 0);
+  }
   g_decode_total_us += micros() - started_us;
   g_decode_jpeg_bytes += jpeg_bytes;
   ++g_decode_timed;
@@ -634,18 +715,19 @@ static bool decode_jpeg_frame(const uint8_t* jpeg, size_t jpeg_bytes) {
   }
 
   // The popup's frame has rounded corners; the full screen's has none.
-  if (!g_full_mode) apply_rounded_frame_corners(g_pixels[index]);
+  if (!g_full_mode && out_w == g_frame_w && out_h == g_frame_h) apply_rounded_frame_corners(g_pixels[index]);
   // This frame's size for LVGL (not shown before it is published).
-  g_images[index].header.w = decoder.width;
-  g_images[index].header.h = decoder.height;
+  g_images[index].header.w = out_w;
+  g_images[index].header.h = out_h;
   publish_write_buffer(index);
   ++g_worker_frame_count;
   if (g_worker_frame_count == 1) {
     Serial.printf(
-        "[CameraStream] First image decoded (software): jpeg=%u bytes %ux%u decode=%ums "
+        "[CameraStream] First image decoded (software): jpeg=%u bytes %ux%u shown %ux%u decode=%ums "
         "int=%uKB largest=%uKB psram=%uKB\n",
         static_cast<unsigned>(jpeg_bytes), static_cast<unsigned>(decoder.width),
-        static_cast<unsigned>(decoder.height), static_cast<unsigned>(millis() - started_ms),
+        static_cast<unsigned>(decoder.height), static_cast<unsigned>(out_w), static_cast<unsigned>(out_h),
+        static_cast<unsigned>(millis() - started_ms),
         static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024U),
         static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024U),
         static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024U));
@@ -1779,10 +1861,126 @@ static void run_camera_task() {
   finish_camera_task(socket_fd, input);
 }
 
+#if CAMERA_STREAM_BABYCAM
+// ---- A BabyCam app's pictures, straight from the camera ---------------------
+// (after the user's interface notes and Lela OS VideoLogic.cpp.) The camera
+// pads every frame of its MJPEG stream to a block of 81920 bytes, and this
+// chip's TCP window of 5760 bytes takes 350 ms for one (2026-12-13: 1.5
+// frames a second at best). So each frame is its own request: the stream is
+// opened, read up to the JPEG's end marker and reset; the padding never
+// crosses the air (user 2026-12-13: "kann man das Fenster nicht droppen?").
+// A running camera answers a new request at once, a sleeping one in ~3 s.
+constexpr uint32_t kBabycamStallMs = 6000;
+constexpr uint32_t kBabycamKeepAliveMs = 8000;
+constexpr uint32_t kBabycamLogMs = 5000;
+constexpr uint16_t kBabycamPort = 8080;
+constexpr uint8_t kBabycamQuality = 35;
+constexpr uint8_t kBabycamMaxFailures = 4;
+constexpr char kBabycamScheme[] = "babycam://";
+
+static void run_babycam_task() {
+  set_status(camera_text().camera_http_connecting);
+  const String url = g_url;
+  CameraEndpoint endpoint;
+  snprintf(endpoint.host, sizeof(endpoint.host), "%s", url.c_str() + sizeof(kBabycamScheme) - 1);
+  endpoint.port = kBabycamPort;
+  IPAddress address;
+  if (!endpoint.host[0] || !address.fromString(endpoint.host)) {
+    Serial.println("[CameraStream] BabyCam: no camera address");
+    set_status(camera_text().camera_invalid_response, true);
+    return;
+  }
+
+  const int online = babycam_talk::signIn();
+  Serial.printf("[CameraStream] BabyCam %s: sign-in HTTP %d, int=%uKB psram=%uKB\n", endpoint.host, online,
+                static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024U),
+                static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024U));
+  if (online != 200) {
+    set_status(camera_text().camera_url_open_failed, true);
+    return;
+  }
+  uint32_t keep_alive_ms = millis();
+  uint8_t* input = static_cast<uint8_t*>(heap_caps_aligned_alloc(64, kMaxJpegBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!input) {
+    set_status(camera_text().camera_frame_memory_failed, true);
+    return;
+  }
+  babycam_talk::lowResBegin();
+  babycam_audio::start();
+
+  uint32_t log_ms = millis();
+  uint32_t shown = 0;
+  uint32_t failed = 0;
+  uint8_t failed_in_row = 0;
+  uint64_t jpeg_bytes_sum = 0;
+  uint32_t fetch_ms_sum = 0;
+  uint32_t decode_ms_sum = 0;
+  bool stream_ok = true;
+  while (!g_stop_requested) {
+    const uint32_t fetch_started_ms = millis();
+    const size_t jpeg_bytes = babycam_fetch::frame(endpoint.host, endpoint.port, babycam_talk::clientUuid(),
+                                                   kBabycamQuality, input, kMaxJpegBytes, kBabycamStallMs,
+                                                   &g_stop_requested);
+    if (g_stop_requested) break;
+    if (!jpeg_bytes) {
+      ++failed;
+      if (++failed_in_row >= kBabycamMaxFailures) {
+        stream_ok = false;
+        break;
+      }
+      vTaskDelay(pdMS_TO_TICKS(250));
+      continue;
+    }
+    failed_in_row = 0;
+    const uint32_t decode_started_ms = millis();
+    if (!present_frame(false, input, jpeg_bytes)) {
+      stream_ok = false;
+      break;
+    }
+    const uint32_t now = millis();
+    ++shown;
+    jpeg_bytes_sum += jpeg_bytes;
+    fetch_ms_sum += decode_started_ms - fetch_started_ms;
+    decode_ms_sum += now - decode_started_ms;
+    vTaskDelay(1);
+
+    if (now - keep_alive_ms >= kBabycamKeepAliveMs) {
+      keep_alive_ms = now;
+      babycam_talk::signIn();
+    }
+    if (now - log_ms >= kBabycamLogMs) {
+      Serial.printf("[CameraStream] BabyCam: %u.%u fps, %u failed, jpeg avg %u bytes, fetch %u ms, decode %u ms, "
+                    "reduced 1/%u to %ux%u\n",
+                    static_cast<unsigned>(shown * 1000U / (now - log_ms)),
+                    static_cast<unsigned>(shown * 10000U / (now - log_ms) % 10U), static_cast<unsigned>(failed),
+                    static_cast<unsigned>(jpeg_bytes_sum / shown), static_cast<unsigned>(fetch_ms_sum / shown),
+                    static_cast<unsigned>(decode_ms_sum / shown), 1U << g_direct_shift,
+                    static_cast<unsigned>(g_direct_out_w), static_cast<unsigned>(g_direct_out_h));
+      log_ms = now;
+      shown = failed = 0;
+      jpeg_bytes_sum = 0;
+      fetch_ms_sum = decode_ms_sum = 0;
+    }
+  }
+  if (!stream_ok && !g_stop_requested) set_status(camera_text().camera_connection_ended, true);
+  babycam_audio::stop();
+  babycam_talk::lowResEnd();
+  finish_camera_task(-1, input);
+}
+#endif  // CAMERA_STREAM_BABYCAM
+
 static void camera_task(void*) {
   // Keep all worker-owned objects inside this scope so cleanup completes
   // before FreeRTOS releases the PSRAM-backed task stack.
+#if CAMERA_STREAM_BABYCAM
+  if (g_direct) {
+    run_babycam_task();
+  } else {
+    run_camera_task();
+  }
+#else
   run_camera_task();
+#endif
 
   bool release_buffers = false;
   portENTER_CRITICAL(&g_state_mux);
@@ -1831,6 +2029,10 @@ bool camera_stream_start(const char* url, uint32_t corner_rgb, bool full_screen,
   }
   g_full_mode = full_screen;
   g_full_shown = false;
+#if CAMERA_STREAM_BABYCAM
+  g_direct = strncmp(url, "babycam://", 10) == 0;
+#endif
+  g_direct_shift = 0;
   // Nothing of an earlier stream is taken for this one's picture.
   g_keep_jpeg = false;
   {
@@ -1933,7 +2135,13 @@ bool camera_stream_start(const char* url, uint32_t corner_rgb, bool full_screen,
   // Never outrank the MQTT worker on this core. Both tasks run at idle
   // priority; explicit yields within each frame share CPU time without
   // slowing the JPEG/PPA path.
+#if CAMERA_STREAM_BABYCAM
+  // The direct stream fetches and decodes each frame itself: at idle
+  // priority a 320 x 240 frame took 135 ms to decode, here 70 (2026-12-13).
+  const UBaseType_t kCameraTaskPriority = g_direct ? tskIDLE_PRIORITY + 3 : tskIDLE_PRIORITY;
+#else
   constexpr UBaseType_t kCameraTaskPriority = tskIDLE_PRIORITY;
+#endif
   if (xTaskCreatePinnedToCoreWithCaps(
           camera_task, "cameraJpeg", 16384, nullptr, kCameraTaskPriority,
           &g_task, task_core, MALLOC_CAP_SPIRAM) != pdPASS) {

@@ -8,6 +8,11 @@
 #include <vector>
 
 #include "src/core/power/power_manager.h"
+#include "src/devices/device_select.h"
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_snapshot.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_talk.h"
+#endif
 #include "src/network/bridge/bridge_images.h"
 #include "src/network/mqtt/mqtt_handlers.h"
 #include "src/network/network_manager.h"
@@ -49,6 +54,9 @@ struct PictureTile {
   uint16_t radius = 0;
   // A picture may wait in bridge_images (attached, or one arrived).
   bool due = true;
+  // A camera the panel reaches itself: when its picture was last asked for
+  // (0: never).
+  uint32_t direct_ms = 0;
 };
 
 std::vector<PictureTile*> g_tiles;
@@ -250,6 +258,10 @@ bool show_head(PictureTile& tile) {
   return true;
 }
 
+// Shows `pixels` (the tile's size, native RGB565, from malloc) on `tile` and
+// takes them over.
+bool show_pixels(PictureTile& tile, uint16_t* pixels, const char* key);
+
 // Decodes `picture` for `tile` and shows it.
 void show(PictureTile& tile, const bridge_images::Picture& picture) {
   const uint32_t started_ms = millis();
@@ -261,13 +273,21 @@ void show(PictureTile& tile, const bridge_images::Picture& picture) {
     Serial.printf("[CameraTile] %s: picture could not be decoded\n", tile.entity.c_str());
     return;
   }
+  if (!show_pixels(tile, pixels, picture.key)) return;
+  Serial.printf("[CameraTile] %s %s shown in %lu ms\n", tile.entity.c_str(), tile.key,
+                static_cast<unsigned long>(millis() - started_ms));
+}
+
+bool show_pixels(PictureTile& tile, uint16_t* pixels, const char* key) {
+  const uint16_t w = tile.width;
+  const uint16_t h = tile.height;
   const uint16_t radius = static_cast<uint16_t>(std::max(0, static_cast<int>(lv_obj_get_style_radius(tile.card, LV_PART_MAIN))));
   const uint16_t under = camera_picture_layout::rgb565(color_behind(tile.card));
   camera_picture_layout::round_corners(pixels, w, h, radius, under, wallpaper_cover::rounded_pixel_coverage);
   lv_image_dsc_t* dsc = static_cast<lv_image_dsc_t*>(malloc(sizeof(lv_image_dsc_t)));
   if (!dsc) {
     free(pixels);
-    return;
+    return false;
   }
   memset(dsc, 0, sizeof(*dsc));
   dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
@@ -280,16 +300,15 @@ void show(PictureTile& tile, const bridge_images::Picture& picture) {
   if (!tile.image && !show_head(tile)) {
     free(pixels);
     free(dsc);
-    return;
+    return false;
   }
   lv_image_set_src(tile.image, dsc);
   free_dsc(tile.dsc);
   tile.dsc = dsc;
   tile.under = under;
   tile.radius = radius;
-  memcpy(tile.key, picture.key, sizeof(tile.key));
-  Serial.printf("[CameraTile] %s %s shown in %lu ms\n", tile.entity.c_str(), tile.key,
-                static_cast<unsigned long>(millis() - started_ms));
+  snprintf(tile.key, sizeof(tile.key), "%s", key ? key : "");
+  return true;
 }
 
 // The picture topics the tiles want now: an image entity's while its tile
@@ -301,6 +320,7 @@ void update_topics() {
     const bool awake = !powerManager.isInSleep() && !image_screensaver_covers_ui() && !camera_popup_is_busy();
     char suffix[40];
     for (const PictureTile* tile : g_tiles) {
+      if (is_direct(tile->entity)) continue;  // fetched by the panel (service_direct)
       const bool camera = is_camera(tile->entity);
       if (camera && !(awake && on_screen(tile->card))) continue;
       if (!bridge_images::pictureSuffix(suffix, sizeof(suffix), tile->width, tile->height, tile->fit,
@@ -406,6 +426,28 @@ void attach(lv_obj_t* card, lv_obj_t* icon, lv_obj_t* title, const Tile& tile, c
   }
 }
 
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+// The tiles of a camera the panel reaches itself: a finished picture is
+// shown, and the next one asked for at the tile's interval while the tile is
+// on screen, the display awake and no camera stream runs.
+void service_direct(uint32_t now) {
+  const bool awake = !powerManager.isInSleep() && !image_screensaver_covers_ui() && !camera_popup_is_busy();
+  for (PictureTile* tile : g_tiles) {
+    if (!is_direct(tile->entity)) continue;
+    uint16_t* pixels = babycam_snapshot::take(tile->width, tile->height, tile->fit);
+    if (pixels) {
+      show_pixels(*tile, pixels, "direct");
+      return;
+    }
+    if (!awake || !on_screen(tile->card)) continue;
+    if (tile->direct_ms && now - tile->direct_ms < static_cast<uint32_t>(tile->every) * 1000U) continue;
+    babycam_talk::useEntity(tile->entity.c_str());
+    if (babycam_snapshot::request(tile->width, tile->height, tile->fit)) tile->direct_ms = now ? now : 1;
+    return;
+  }
+}
+#endif
+
 void arrived(const char* entity_id) {
   if (!entity_id) return;
   for (PictureTile* tile : g_tiles) {
@@ -431,6 +473,9 @@ void service() {
   // redraw of the popup over it (user 2026-10-14: the Weather popup turned
   // slower with a camera tile on Home). The newest one shows when it closes.
   if (popup_shell_active()) return;
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+  service_direct(now);
+#endif
   // One decode per call keeps the loop responsive with many tiles.
   for (PictureTile* tile : g_tiles) {
     if (!tile->due) continue;
