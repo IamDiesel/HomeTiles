@@ -1330,6 +1330,9 @@ lv_obj_t* plain_part(lv_obj_t* parent) {
 }
 
 constexpr uint32_t kTalkingColor = 0xE53935;
+constexpr int kTalkButton = ml::kButton * 3 / 2;
+// The talk button while the panel talks, by touch or by the side key.
+constexpr lv_state_t kTalkingState = LV_STATE_USER_1;
 
 #if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
 static void talk_event_cb(lv_event_t* event) {
@@ -1438,7 +1441,9 @@ static void build_controls(CameraPopupContext* ctx) {
   // no history bar there): held, the panel's
   // microphone goes to the camera; red while it does (user 2026-12-13).
   ctx->talk_button = control_button(ctx->root, "microphone", &ctx->talk_label);
-  lv_obj_set_pos(ctx->talk_button, (popup_layout::kCardWidth - ml::kButton) / 2, kButtonTop);
+  // A size larger than the row's buttons (user 2026-12-13), on their base line.
+  lv_obj_set_size(ctx->talk_button, kTalkButton, kTalkButton);
+  lv_obj_set_pos(ctx->talk_button, (popup_layout::kCardWidth - kTalkButton) / 2, kButtonTop + ml::kButton - kTalkButton);
   for (lv_event_code_t code : {LV_EVENT_PRESSED, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST}) {
     lv_obj_add_event_cb(ctx->talk_button, talk_event_cb, code, ctx);
   }
@@ -1494,6 +1499,9 @@ static void style_controls(CameraPopupContext* ctx, uint32_t icon_color) {
     popup_nav_style::no_press_filter(ctx->talk_button, LV_PART_MAIN | LV_STATE_PRESSED);
     lv_obj_set_style_text_color(ctx->talk_label, lv_color_hex(ui_theme::icon()), 0);
     lv_obj_set_style_text_color(ctx->talk_label, lv_color_white(), LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(ctx->talk_button, lv_color_hex(kTalkingColor), LV_PART_MAIN | kTalkingState);
+    lv_obj_set_style_bg_opa(ctx->talk_button, LV_OPA_COVER, LV_PART_MAIN | kTalkingState);
+    lv_obj_set_style_text_color(ctx->talk_label, lv_color_white(), LV_PART_MAIN | kTalkingState);
   }
   // The menu button and the entry's round button: a circle only while
   // pressed. The entry's pill rests in the control fill (show_bar) and
@@ -1919,6 +1927,14 @@ static void process_bridge_link(CameraPopupContext* ctx) {
 void process_camera_popup() {
   const ui_theme::SurfaceScope popup_scope = popup_surface::scope();
   if (!g_camera_popup) return;
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+  // The side key talks too (boot_button.cpp): the button shows it.
+  if (g_camera_popup->talk_button &&
+      lv_obj_has_state(g_camera_popup->talk_button, kTalkingState) != babycam_talk::active()) {
+    lv_obj_set_state(g_camera_popup->talk_button, kTalkingState, babycam_talk::active());
+    lv_obj_set_state(g_camera_popup->talk_label, kTalkingState, babycam_talk::active());
+  }
+#endif
   if (g_camera_popup->draw_buffer_restore_pending &&
       !g_camera_popup->visible) {
     const uint32_t now = millis();

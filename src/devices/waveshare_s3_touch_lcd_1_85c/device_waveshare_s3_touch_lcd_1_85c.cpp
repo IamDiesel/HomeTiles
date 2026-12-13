@@ -1,4 +1,5 @@
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/device_waveshare_s3_touch_lcd_1_85c.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/panel_video.h"
 #include "src/devices/device_select.h"
 
 #if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
@@ -91,6 +92,7 @@ uint8_t g_chunk_index = 0;
 volatile uint32_t g_tx_submitted = 0;
 volatile uint32_t g_tx_completed = 0;
 
+bool g_video = false;  // panel_video.h
 bool g_display_ready = false;
 bool g_backlight_ready = false;
 bool g_expander_ready = false;
@@ -551,8 +553,58 @@ void DeviceWaveshareS3TouchLCD185C::displayPushPixels(
     int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t* data) {
   if (!g_display_ready || !data || w <= 0 || h <= 0) return;
   copyToShadow(x, y, w, h, data);
-  presentRegion(x, y, x + w, y + h);
+  // Under a video the panel is its alone (panel_video.h).
+  if (!g_video) presentRegion(x, y, x + w, y + h);
 }
+
+namespace panel_video {
+
+void frame(const uint16_t* pixels, int width, int height, int stride) {
+  if (!g_display_ready || !pixels || width <= 0 || height <= 0) return;
+  g_video = true;
+  // Nearest source column of each panel column.
+  static uint16_t columns[kPanelWidth];
+  static int columns_for = 0;
+  if (columns_for != width) {
+    for (int x = 0; x < kPanelWidth; ++x) columns[x] = static_cast<uint16_t>(x * width / kPanelWidth);
+    columns_for = width;
+  }
+  for (int y = 0; y < kPanelHeight; y += kChunkOutRows) {
+    const int rows = std::min(kChunkOutRows, static_cast<int>(kPanelHeight) - y);
+    if (g_tx_submitted - g_tx_completed >= 2U) waitTransfers(100);
+    uint16_t* buf = g_chunk[g_chunk_index];
+    int last_source = -1;
+    for (int r = 0; r < rows; ++r) {
+      const int source_y = (y + r) * height / kPanelHeight;
+      uint16_t* out = buf + static_cast<size_t>(r) * kPanelWidth;
+      if (source_y == last_source) {
+        memcpy(out, out - kPanelWidth, static_cast<size_t>(kPanelWidth) * sizeof(uint16_t));
+        continue;
+      }
+      last_source = source_y;
+      const uint16_t* row = pixels + static_cast<size_t>(source_y) * stride;
+      for (int x = 0; x < kPanelWidth; ++x) {
+        const uint16_t c = row[columns[x]];
+        out[x] = static_cast<uint16_t>((c >> 8) | (c << 8));
+      }
+    }
+    g_tx_submitted = g_tx_submitted + 1;
+    if (esp_lcd_panel_draw_bitmap(g_panel, 0, y, kPanelWidth, y + rows, buf) != ESP_OK) {
+      g_tx_submitted = g_tx_submitted - 1;
+      return;
+    }
+    g_chunk_index ^= 1U;
+  }
+}
+
+void end() {
+  if (!g_video) return;
+  g_video = false;
+  clearPanel();
+  presentRegion(0, 0, kVirtualW, kVirtualH);
+}
+
+}  // namespace panel_video
 
 void DeviceWaveshareS3TouchLCD185C::displayPushPixelsDMA(
     int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t* data) {

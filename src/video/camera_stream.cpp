@@ -42,6 +42,7 @@
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_audio.h"
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_fetch.h"
 #include "src/devices/waveshare_s3_touch_lcd_1_85c/babycam_talk.h"
+#include "src/devices/waveshare_s3_touch_lcd_1_85c/panel_video.h"
 #else
 #define CAMERA_STREAM_BABYCAM 0
 #endif
@@ -184,12 +185,15 @@ uint8_t* g_soft_work = nullptr;
 bool g_direct = false;
 uint8_t g_direct_shift = 0;
 // A direct camera's picture in the full screen: what is cut off left and
-// above so that it fills the screen's height, and the factor (256 = 1) LVGL
-// enlarges a small one by.
-constexpr bool kFillFull = false;
+// above of the reduced picture.
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+constexpr bool kPanelVideo = true;
+#else
+constexpr bool kPanelVideo = false;
+#endif
+constexpr uint16_t kPanelMinHeight = 180;
 uint16_t g_crop_x = 0;
 uint16_t g_crop_y = 0;
-volatile uint16_t g_full_zoom = 256;
 uint16_t g_direct_out_w = 0;
 uint16_t g_direct_out_h = 0;
 
@@ -589,25 +593,18 @@ static int soft_jpeg_output(JDEC* decoder, void* bitmap, JRECT* rect) {
   const uint32_t block_w = static_cast<uint32_t>(rect->right) - rect->left + 1U;
   const int32_t crop_x = g_crop_x;
   const int32_t crop_y = g_crop_y;
-  // Each source pixel fills factor x factor frame pixels (a small picture
-  // of a direct camera in the full screen).
-  const int32_t factor = g_full_zoom / 256;
   for (int32_t y = rect->top; y <= rect->bottom; ++y) {
-    const int32_t out_y = (y - crop_y) * factor;
+    const int32_t out_y = y - crop_y;
     if (out_y < 0) continue;
     if (out_y >= g_frame_h) break;
     const uint8_t* pixel = source + static_cast<size_t>(y - rect->top) * block_w * 3U;
     uint16_t* row = input->pixels + static_cast<size_t>(out_y) * frame_stride();
     for (int32_t x = rect->left; x <= rect->right; ++x, pixel += 3) {
-      const int32_t out_x = (x - crop_x) * factor;
+      const int32_t out_x = x - crop_x;
       if (out_x < 0) continue;
       if (out_x >= g_frame_w) break;
-      const uint16_t color = static_cast<uint16_t>(((pixel[2] >> 3) << 11) | ((pixel[1] >> 2) << 5) |
-                                                   (pixel[0] >> 3));
-      for (int32_t i = 0; i < factor && out_x + i < g_frame_w; ++i) row[out_x + i] = color;
-    }
-    for (int32_t i = 1; i < factor && out_y + i < g_frame_h; ++i) {
-      memcpy(row + static_cast<size_t>(i) * frame_stride(), row, static_cast<size_t>(g_frame_w) * sizeof(uint16_t));
+      row[out_x] = static_cast<uint16_t>(((pixel[2] >> 3) << 11) | ((pixel[1] >> 2) << 5) |
+                                         (pixel[0] >> 3));
     }
   }
   return 1;
@@ -657,34 +654,28 @@ static bool decode_jpeg_frame(const uint8_t* jpeg, size_t jpeg_bytes) {
   uint16_t out_w = decoder.width;
   uint16_t out_h = decoder.height;
   g_crop_x = g_crop_y = 0;
-  g_full_zoom = 256;
   if (result == JDR_OK && g_direct) {
     // The smallest reduction that fits the frame buffer.
-    // The full screen is filled in its height, the sides cut off (user
-    // 2026-12-13: "im Vollbild koennte das Video groesser sein"); a picture
-    // of half the height or less is enlarged by LVGL.
     uint8_t shift = 0;
-    // kFillFull off (user 2026-12-13: four times the pixels through LVGL and
-    // the panel's scaler cost the frame rate and the sound): the whole
-    // picture, as decoded.
-    const bool fill = kFillFull && g_full_mode;
-    while (shift < 3 && ((decoder.height >> shift) > g_frame_h ||
-                         (!fill && (decoder.width >> shift) > g_frame_w))) {
-      ++shift;
+    if (kPanelVideo && g_full_mode) {
+      // Straight to the panel (panel_video.h), which scales the middle
+      // square to its 360x360: the smallest picture of at least
+      // kPanelMinHeight rows keeps the decoding short.
+      while (shift < 3 && ((decoder.height >> shift) > g_frame_h ||
+                           (decoder.height >> (shift + 1)) >= kPanelMinHeight)) {
+        ++shift;
+      }
+      const uint16_t reduced_w = decoder.width >> shift;
+      const uint16_t reduced_h = decoder.height >> shift;
+      const uint16_t side = reduced_w < reduced_h ? reduced_w : reduced_h;
+      out_w = out_h = side;
+      g_crop_x = static_cast<uint16_t>((reduced_w - side) / 2U);
+      g_crop_y = static_cast<uint16_t>((reduced_h - side) / 2U);
+    } else {
+      while (shift < 3 && ((decoder.width >> shift) > g_frame_w || (decoder.height >> shift) > g_frame_h)) ++shift;
+      out_w = decoder.width >> shift;
+      out_h = decoder.height >> shift;
     }
-    const uint16_t reduced_w = decoder.width >> shift;
-    const uint16_t reduced_h = decoder.height >> shift;
-    uint16_t zoom = 256;
-    while (fill && zoom < 1024 && static_cast<uint32_t>(reduced_h) * zoom * 2U / 256U <= g_frame_h) zoom *= 2;
-    // Enlarged while decoding (soft_jpeg_output): whole source pixels.
-    const uint16_t factor = zoom / 256U;
-    const uint16_t shown_w = static_cast<uint16_t>(g_frame_w / factor);
-    const uint16_t source_w = reduced_w < shown_w ? reduced_w : shown_w;
-    out_w = static_cast<uint16_t>(source_w * factor);
-    out_h = static_cast<uint16_t>(reduced_h * factor);
-    g_crop_x = static_cast<uint16_t>((reduced_w - source_w) / 2U);
-    g_crop_y = 0;
-    g_full_zoom = zoom;
     size_ok = out_w >= 16 && out_h >= 16 && out_w <= g_frame_w && out_h <= g_frame_h;
     g_direct_shift = shift;
     g_direct_out_w = out_w;
@@ -2165,6 +2156,9 @@ void camera_stream_stop() {
   // The UI no longer decodes full-screen frames; the worker frees the slots.
   g_full_shown = false;
   g_first_shown_ms = 0;
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+  panel_video::end();
+#endif
   Device::displayEndFullFramePreview();
   Serial.printf("[CameraStream] Stop requested (active=%s)\n",
                 was_active ? "yes" : "no");
@@ -2343,10 +2337,17 @@ void camera_stream_process_ui(lv_obj_t* image, lv_obj_t* status_label) {
   // no cache may keep its old picture or header.
   if (ready >= 0 && can_try_direct_preview) {
     const uint32_t started_us = micros();
-    lv_image_cache_drop(&g_images[ready]);
-    lv_image_header_cache_drop(&g_images[ready]);
-    lv_image_set_src(image, &g_images[ready]);
-    lv_obj_invalidate(image);
+#if defined(DEVICE_WAVESHARE_S3_TOUCH_LCD_1_85C)
+    if (g_full_mode && g_direct) {
+      panel_video::frame(g_pixels[ready], g_images[ready].header.w, g_images[ready].header.h, frame_stride());
+    } else
+#endif
+    {
+      lv_image_cache_drop(&g_images[ready]);
+      lv_image_header_cache_drop(&g_images[ready]);
+      lv_image_set_src(image, &g_images[ready]);
+      lv_obj_invalidate(image);
+    }
     direct_preview = true;
     if (!g_first_shown_ms) g_first_shown_ms = millis();
     g_present_copy_total_us += micros() - started_us;
